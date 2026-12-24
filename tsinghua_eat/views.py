@@ -1,5 +1,7 @@
 """畫面元件：以 htpy 用 Python 產生 HTML，文字會自動跳脫。"""
+from collections import Counter
 from functools import lru_cache, wraps
+from math import radians
 from urllib.parse import quote
 
 from flask import url_for
@@ -394,7 +396,7 @@ def spin_result(spin, filters, position=None):
         details_button(spin.winner, "看餐廳詳情", ".primary"),
         button(".secondary", MODAL, type="button", hx_post=url_for("main.pick") + filters.query())["再抽一次"],
     ]
-    if not spin.items:
+    if not spin.slices:
         return div(".spin")[
             ticket(spin.winner), match_note(spin.winner, filters, position),
             p(".muted")["符合條件的只有這家店，不用轉了。"], actions,
@@ -407,15 +409,11 @@ def spin_result(spin, filters, position=None):
             div(".after-spin")[ticket(spin.winner)],
         ],
         div(".wheel-frame", aria_hidden="true")[
-            div(".wheel", style=f"--rotation:{spin.rotation}deg;background:{wheel_colors(len(spin.items))}")[
-                (
-                    span(style=f"--angle:{(i + 0.5) * spin.slice_angle - 90}deg")[
-                        r.name if len(r.name) <= 6 else r.name[:6] + "…"
-                    ]
-                    for i, r in enumerate(spin.items)
-                )
+            div(".wheel", style=f"--rotation:{spin.rotation}deg;background:{wheel_colors(spin.slices)}")[
+                wheel_labels(spin.slices)
             ]
         ],
+        len({round(s.angle, 3) for s in spin.slices}) > 1 and p(".muted")["格子越大，越容易抽中。"],
         div(".after-spin")[match_note(spin.winner, filters, position), actions],
     ]
 
@@ -430,12 +428,37 @@ def match_note(r, filters, position):
     ]
 
 
-def wheel_colors(count):
+def wheel_labels(slices):
+    """每格的店名；同名分店加上地點，字級縮放到放得進該格。"""
+    names = Counter(s.restaurant.name for s in slices)
+    for s in slices:
+        r = s.restaurant
+        text = shorten(f"{r.name} {r.area}", 10) if names[r.name] > 1 else shorten(r.name, 8)
+        # 店名從外緣往圓心排，越靠圓心越窄，所以字越多字級越小。單位是轉盤直徑的百分比
+        angle = radians(min(s.angle, 60))
+        size = min(43.5 * angle / (1.1 + angle * text_width(text)), 4.8)
+        yield span(style=f"--angle:{s.middle - 90:.2f}deg;--size:{size:.2f}")[text]
+
+
+def text_width(text):
+    """以全形字為 1 估計寬度。"""
+    return sum(0.6 if char.isascii() else 1 for char in text)
+
+
+def shorten(text, width):
+    if text_width(text) <= width:
+        return text
+    while text_width(text) > width - 1:
+        text = text[:-1]
+    return text + "…"
+
+
+def wheel_colors(slices):
     """相鄰兩格不同色；格數為奇數時，最後一格用第三種顏色。"""
-    colors = [("var(--slip)", "var(--tint)")[i % 2] for i in range(count)]
-    if count % 2:
+    colors = [("var(--slip)", "var(--tint)")[i % 2] for i in range(len(slices))]
+    if len(slices) % 2:
         colors[-1] = "var(--line)"
-    stops = (f"{color} {i * 360 / count:.2f}deg {(i + 1) * 360 / count:.2f}deg" for i, color in enumerate(colors))
+    stops = (f"{color} {s.start:.2f}deg {s.start + s.angle:.2f}deg" for color, s in zip(colors, slices))
     return f"conic-gradient({','.join(stops)})"
 
 
