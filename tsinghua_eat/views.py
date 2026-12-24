@@ -140,14 +140,14 @@ def pick_button(text, selector=".pick", **attributes):
 # ---- 首頁 ----
 
 
-def home_page(filters, groups, known, drawable, exact, top):
+def home_page(filters, groups, known, matches, top):
     return fragment[
         section(".picker")[
             div(".wrap.picker-grid")[
                 div(".pitch")[
                     h1["欸，", span["等一下要吃什麼？"]],
                     p["設好條件，", span["讓轉盤替你決定。"]],
-                    pick_actions(filters, drawable, exact),
+                    pick_actions(filters, matches),
                 ],
                 form(
                     "#filters.conditions",
@@ -172,24 +172,74 @@ def home_page(filters, groups, known, drawable, exact, top):
     ]
 
 
-def no_match(filters):
-    if filters.open_now:
-        return "現在沒有符合條件又在營業的餐廳。放寬條件，或取消「只看現在營業中的店」試試。"
-    return "沒有餐廳符合這些條件。提高預算、少選幾項條件，或換個關鍵字試試。"
+def no_match(filters, relaxations):
+    problem = "現在沒有符合條件又在營業的餐廳" if filters.open_now else "沒有餐廳符合這些條件"
+    if relaxations:
+        return f"{problem}，放寬其中一項就找得到："
+    return f"{problem}。只放寬一項還是找不到，請少選幾項條件。"
 
 
-def pick_actions(filters, drawable, exact):
-    """drawable 是可能抽中的家數，exact 是完全符合所有條件的家數。"""
+def match_counts(matches):
+    return p(".match-counts")[
+        span["完全符合 ", b[str(matches.exact)], " 家"], span["放寬候選 ", b[str(matches.drawable)], " 家"]
+    ]
+
+
+def relax_links(options, endpoint):
+    """一鍵放寬：每個連結只改一項條件，並標出放寬後有幾家。"""
+    return options and div(".relax")[
+        (a(".secondary", href=url_for(endpoint) + f.query())[f"{text}（{count} 家）"] for text, f, count in options)
+    ]
+
+
+def pick_actions(filters, matches):
+    exact, drawable = matches.exact, matches.drawable
     if not drawable:
-        return div("#pickActions", role="status")[p(".no-match")[no_match(filters)]]
+        return div("#pickActions", role="status")[
+            match_counts(matches),
+            div(".no-match")[
+                p[no_match(filters, matches.relaxations)], relax_links(matches.relaxations, "main.home")
+            ],
+        ]
+    if not exact:
+        return div("#pickActions", role="status")[
+            match_counts(matches),
+            div(".no-match")[
+                p[b["沒有店完全符合所有條件。"]],
+                matches.relaxations and p["放寬其中一項就找得到："],
+                relax_links(matches.relaxations, "main.home"),
+            ],
+            pick_button(f"從放寬的 {drawable} 家抽一家"),
+            p(".pick-hint")["放寬候選只符合部分條件，", span["符合越多越容易抽中。"]],
+        ]
     return div("#pickActions")[
+        match_counts(matches),
         pick_button(f"從 {drawable} 家抽一家"),
-        exact > 0
-        and div(".exact-actions")[
+        div(".exact-actions")[
             exact < drawable and pick_button(f"只抽完全符合的 {exact} 家", ".quiet", **EXACT),
             button(".quiet", type="submit", form="filters")[f"看這 {exact} 家"],
         ],
-        exact != drawable and p(".pick-hint")["符合越多條件的店，", span["越容易抽中。"]],
+        exact != drawable
+        and p(".pick-hint")["放寬候選至少符合一項條件，", span["符合越多越容易抽中。"]],
+    ]
+
+
+def panel_pick(filters, matches):
+    """餐廳列表的抽選按鈕，說明會從哪些店抽。"""
+    exact, drawable = matches.exact, matches.drawable
+    if not drawable:
+        note, action = "沒有店可以抽，請先放寬條件。", None
+    elif not exact:
+        note = f"沒有店完全符合，會放寬到只符合部分條件的 {drawable} 家。"
+        action = f"放寬條件，從 {drawable} 家抽一家"
+    else:
+        note = exact != drawable and "也會抽到只符合部分條件的店，符合越多越容易抽中。"
+        action = f"從 {drawable} 家抽一家"
+    return div("#panelPick")[
+        div(".panel-note")[
+            match_counts(matches), note and p[note], filters.search and p["搜尋文字不影響抽選。"]
+        ],
+        action and pick_button(action, ".pick.full"),
     ]
 
 
@@ -293,7 +343,7 @@ def leaderboard(restaurants):
 # ---- 餐廳列表 ----
 
 
-def restaurants_page(filters, result, groups, known):
+def restaurants_page(filters, result, groups, known, matches, relaxations):
     here = url_for("main.restaurants")
     count = filters.active_count
     return form(
@@ -303,7 +353,7 @@ def restaurants_page(filters, result, groups, known):
         hx_trigger="input changed delay:250ms from:#search, change, submit",
         hx_target="#results",
         hx_select="#results",
-        hx_select_oob="#resultCount,#filterCount,#nav",
+        hx_select_oob="#resultCount,#filterCount,#panelPick,#nav",
         hx_swap="outerHTML",
         hx_replace_url="true",
         hx_disinherit="*",
@@ -322,7 +372,7 @@ def restaurants_page(filters, result, groups, known):
         aside("#filterPanel.conditions")[
             div(".panel-head")[h2["條件"], a(".link", href=here, data_clear=True)["清除條件"]],
             filter_fields(filters, groups, known),
-            pick_button("依條件抽一家", ".pick.full"),
+            panel_pick(filters, matches),
         ],
         div(".browse-main")[
             div(".results-head")[
@@ -330,26 +380,29 @@ def restaurants_page(filters, result, groups, known):
                 select(name="sort", aria_label="排序方式")[options(catalog.SORTS, filters.sort)],
                 select(name="page_size", aria_label="每頁筆數")[options(catalog.PAGE_SIZES, filters.page_size)],
             ],
-            results(filters, result),
+            results(filters, result, relaxations),
         ],
     ]
 
 
-def results(filters, result):
+def results(filters, result, relaxations):
     return div(
         "#results",
         # 在彈窗中評價或調整群組後，重新載入目前這一頁的結果
         hx_get=url_for("main.restaurants") + filters.query(),
         hx_trigger="catalog-changed from:body",
         hx_select="#results",
-        hx_select_oob="#resultCount",
+        hx_select_oob="#resultCount,#panelPick",
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
         div(".menu")[(article(".restaurant")[menu_row(r, r.hours, r.status())] for r in result.items)],
         pagination(filters, result)
         if result.total
-        else p(".empty")[no_match(filters)],
+        else div(".empty")[
+            p[no_match(filters, relaxations)],
+            relax_links(relaxations, "main.restaurants"),
+        ],
     ]
 
 

@@ -80,8 +80,7 @@ def home():
         filters,
         groups,
         catalog.known_fields(shops),
-        drawable=len(catalog.draw_candidates(shops, filters, groups)),
-        exact=len(catalog.apply_filters(shops, filters, groups, use_search=False)),
+        catalog.count_matches(shops, filters, groups),
         top=catalog.leaderboard(shops),
     )
     return render_page("home", content, filters)
@@ -94,7 +93,15 @@ def restaurants():
     shops = catalog.all_restaurants()
     matched = catalog.apply_filters(shops, filters, groups)
     result = catalog.paginate(matched, filters.page, filters.page_size)
-    return render_page("restaurants", views.restaurants_page(filters, result, groups, catalog.known_fields(shops)), filters)
+    content = views.restaurants_page(
+        filters,
+        result,
+        groups,
+        catalog.known_fields(shops),
+        catalog.count_matches(shops, filters, groups),
+        [] if matched else catalog.relaxations(shops, filters, groups),
+    )
+    return render_page("restaurants", content, filters)
 
 
 @bp.get("/groups")

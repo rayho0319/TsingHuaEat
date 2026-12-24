@@ -1,5 +1,7 @@
 import json
+import re
 from datetime import datetime
+from html import unescape
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
@@ -206,9 +208,40 @@ def test_pick_button_counts_partial_matches(client):
     assert "從 45 家抽一家" in page and "看這 45 家" in page
     # 沒有完全符合的店，但符合其中一項的仍可抽
     page = client.get("/?applied=1&budget=50&area=風雲樓&category=麵食").text
-    assert "越容易抽中。" in page and "完全符合" not in page
+    assert "沒有店完全符合所有條件" in page and "只抽完全符合" not in page and "從放寬的 " in page
     page = client.post("/pick?applied=1&budget=50&area=風雲樓&category=麵食", headers=HTMX).text
     assert "符合 2 項條件中的 1 項" in page
+
+
+def counts(page):
+    return [int(n) for n in re.findall(r"(?:完全符合|放寬候選) <b>(\d+)</b>", page)]
+
+
+def test_match_counts_are_always_shown(client):
+    query = "?applied=1&budget=50&area=風雲樓&category=速食"
+    for path in ("/", "/restaurants"):
+        assert counts(client.get(path).text) == [45, 45]
+        assert counts(client.get(path + query).text) == [0, 9]
+        assert counts(client.get(path + "?applied=1&budget=300&area=水木&category=麵食").text) == [4, 21]
+
+
+def test_relax_links_lead_to_matches(client):
+    # 風雲樓沒有速食，提高預算也找不到，所以不提供放寬預算
+    query = "?applied=1&budget=50&area=風雲樓&category=速食"
+    for path in ("/", "/restaurants"):
+        page = client.get(path + query).text
+        links = re.findall(r'<a class="secondary" href="([^"]+)">([^<（]+)（(\d+) 家）', page)
+        assert [text for _, text, _ in links] == ["放寬區域", "放寬種類"]
+        for href, _, count in links:
+            assert counts(client.get(unescape(href)).text)[0] == int(count)
+    assert "放寬預算到 $90（1 家）" in client.get("/?applied=1&budget=50&area=小吃部&category=麵食").text
+
+
+def test_list_pick_button_says_it_relaxes(client):
+    page = client.get("/restaurants?applied=1&budget=50&area=風雲樓&category=速食").text
+    assert "找到 0 家" in page and "放寬條件，從 9 家抽一家" in page and "沒有店完全符合" in page
+    page = client.get("/restaurants?applied=1&budget=300&area=水木&category=麵食&search=不存在").text
+    assert "找到 0 家" in page and "清除搜尋文字（4 家）" in page and "搜尋文字不影響抽選" in page
 
 
 def test_pick_only_exact_matches(client):
