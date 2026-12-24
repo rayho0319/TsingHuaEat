@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from . import db, hours, places, weights
 
-AREAS = ("小吃部", "水木餐廳", "風雲樓", "其他")
+AREAS = ("小吃部", "水木", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
 TYPES = ("早餐", "午晚餐", "飲料店")
 # 由低到高排列，滑桿選的是上限；拉到最右邊代表不限
@@ -82,7 +82,7 @@ class Restaurant:
 
     @property
     def area_group(self):
-        for keyword, group in (("小吃部", "小吃部"), ("水木", "水木餐廳"), ("風雲", "風雲樓")):
+        for keyword, group in (("小吃部", "小吃部"), ("水木", "水木"), ("風雲", "風雲樓")):
             if keyword in self.area:
                 return group
         return "其他"

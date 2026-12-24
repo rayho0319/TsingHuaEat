@@ -186,39 +186,44 @@ def filter_fields(filters, groups, known):
     """首頁與餐廳列表共用的篩選欄位。"""
     includes = {None: "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
     return fragment[
-        label(".switch.open-now")[
-            input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
+        div(".fields-main")[
+            label(".switch.open-now")[
+                input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
+            ],
+            # 沒有 name，所以不會進入網址；勾選後才由 app.js 詢問定位權限
+            label(".switch.nearby")[
+                input("#nearby", type="checkbox", autocomplete="off"), "離我越近，越容易抽中"
+            ],
+            div(".field-row")[
+                label(for_="budget")["預算上限"], strong["$", output("#budgetLabel")[str(filters.budget)]]
+            ],
+            input(
+                "#budget", type="range", name="budget", value=str(filters.budget), data_output="budgetLabel",
+                min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
+            ),
+            div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
+            "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, filters.waiting),
+            "lightness" in known and slider("清淡程度", "lightness", catalog.LIGHTNESS, filters.lightness),
         ],
-        # 沒有 name，所以不會進入網址；勾選後才由 app.js 詢問定位權限
-        label(".switch.nearby")[
-            input("#nearby", type="checkbox", autocomplete="off"),
-            span["離我越近，越容易抽中", small["會詢問定位權限，位置只用來抽選，不會儲存"]],
+        div(".fields-chips")[
+            chips("區域", "area", catalog.AREAS, filters.areas),
+            chips("種類", "category", catalog.CATEGORIES, filters.categories),
+            "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
         ],
-        div(".field-row")[
-            label(for_="budget")["預算上限"], strong["$", output("#budgetLabel")[str(filters.budget)]]
-        ],
-        input(
-            "#budget", type="range", name="budget", value=str(filters.budget), data_output="budgetLabel",
-            min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
-        ),
-        div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
-        "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, filters.waiting),
-        "lightness" in known and slider("清淡程度", "lightness", catalog.LIGHTNESS, filters.lightness),
-        chips("區域", "area", catalog.AREAS, filters.areas),
-        chips("種類", "category", catalog.CATEGORIES, filters.categories),
-        "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
-        label(".field", for_="groupFilter")["只看群組"],
-        select("#groupFilter", name="group")[
-            (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
-        ],
-        label(".switch")[
-            input(type="checkbox", name="exclude", value="1", checked=filters.exclude), "跳過不吃清單裡的餐廳"
+        div(".fields-group")[
+            label(".field", for_="groupFilter")["只看群組"],
+            select("#groupFilter", name="group")[
+                (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
+            ],
+            label(".switch")[
+                input(type="checkbox", name="exclude", value="1", checked=filters.exclude), "跳過不吃清單裡的餐廳"
+            ],
         ],
     ]
 
 
 def chips(text, name, values, selected):
-    return fieldset(".chips")[
+    return fieldset(class_=f"chips of-{len(values)}")[
         legend[text, " ", small["可複選"]],
         (
             label(".chip")[input(type="checkbox", name=name, value=v, checked=v in selected), v]
