@@ -57,6 +57,13 @@ def test_requests_without_htmx_header_are_rejected(send):
     assert send("POST", "/pick").status == 400
 
 
+def test_http_is_redirected_except_on_localhost(send):
+    response = send("GET", "/restaurants?applied=1", origin="http://eat.example")
+    assert response.status == 308
+    assert dict(response.headers)["Location"] == "https://eat.example/restaurants?applied=1"
+    assert send("GET", "/", origin="http://127.0.0.1:8787").status == 200
+
+
 def test_missing_secret_key_is_an_error(send):
     send.env.SECRET_KEY = None
     assert send("GET", "/").status == 500

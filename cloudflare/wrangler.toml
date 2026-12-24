@@ -2,6 +2,8 @@ name = "tsinghua-eat"
 main = "build/src/worker.py"
 compatibility_date = "2026-12-24"
 compatibility_flags = ["python_workers"]
+workers_dev = true
+preview_urls = false
 
 # 每次 dev 與 deploy 前自動執行，把程式與靜態檔案整理到 cloudflare/build/
 [build]
@@ -14,5 +16,4 @@ directory = "build/public"
 [[d1_databases]]
 binding = "DB"
 database_name = "tsinghua-eat"
-# 建立 D1 資料庫後，換成 Cloudflare 顯示的 ID
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "e5c71d0e-e859-4497-85a8-b2d83f3c9191"

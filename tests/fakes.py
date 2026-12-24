@@ -9,7 +9,7 @@ from werkzeug.test import EnvironBuilder, run_wsgi_app
 class Response:
     def __init__(self, body, status=200, headers=()):
         self.body = body.encode() if isinstance(body, str) else body
-        self.status, self.headers = status, list(headers)
+        self.status, self.headers = status, list(headers.items() if isinstance(headers, dict) else headers)
 
 
 def entrypoint(app):
