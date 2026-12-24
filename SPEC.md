@@ -23,6 +23,7 @@
 | 查看評價 | ✓ | ✓ |
 | 留下或更新評價、對評價按讚 | | ✓ |
 | 建立與管理群組、用群組篩選 | | ✓ |
+| 儲存、套用與編輯篩選條件 | | ✓ |
 
 目前沒有管理員角色，餐廳資料由開發者編輯 CSV 維護。
 
@@ -49,6 +50,7 @@ tsinghua_eat/weights.py     抽選權重公式
 tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
+tsinghua_eat/saved.py       儲存的篩選條件
 tsinghua_eat/google.py      Google 登入
 tsinghua_eat/db.py          資料庫連線與資料表
 tsinghua_eat/d1.py          Cloudflare D1 連線
@@ -60,7 +62,7 @@ scripts/build_worker.py     整理 Workers 部署檔案，由 CSV 產生 D1 的 
 tests/                      自動化測試
 ```
 
-**Python 占比**：至少 50%，由 GitHub Actions 在每個 PR 檢查。測試、資料檔與第三方程式不列入計算；重構完成時為 79%，目前約 71%。
+**Python 占比**：至少 50%，由 GitHub Actions 在每個 PR 檢查。測試、資料檔與第三方程式不列入計算；重構完成時為 79%，目前約 77%。
 
 ## 3. 頁面結構
 
@@ -70,7 +72,7 @@ tests/                      自動化測試
 |---|---|
 | 首頁 `/` | 隨機抽選、篩選條件、人氣餐廳。按鈕會顯示目前有幾家符合 |
 | 餐廳列表 `/restaurants` | 搜尋框、篩選條件、每頁筆數、排序、菜單式列表、換頁 |
-| 我的群組 `/groups` | 群組列表、建立、管理、刪除 |
+| 帳號 `/account` | 暱稱、登出、我的條件（套用、編輯、刪除）、我的群組（建立、選餐廳、改名、刪除）。頂欄的暱稱也會連到這裡 |
 
 **響應式版面**（手機優先，320px 以上不會水平捲動）
 
@@ -110,6 +112,7 @@ tests/                      自動化測試
 - 變更任何條件後，列表回到第 1 頁。
 - 篩選狀態存在網址參數中，重新整理、切換頁面或分享連結都會保留。
 - 營業狀態在每次篩選與抽選時由伺服器重新判斷，列表與詳情會標示「營業中」「休息中」或「今日公休」。
+- 條件區有「套用條件」與「儲存條件」按鈕，見 F9。
 - 「清除條件」會還原所有篩選、搜尋、排序與每頁筆數。
 
 ### F2 餐廳列表
@@ -187,8 +190,19 @@ tests/                      自動化測試
 
 - 名稱 1–40 字，類型為**候選**（`include`，可以只從這裡抽）或**排除**（`exclude`，選為排除群組時不出現在列表與抽選中）。
 - 可在群組管理或餐廳詳情中勾選餐廳，變更立即儲存。
-- 刪除前需確認，預設群組也可以刪除。
+- 可以改名。儲存的條件以群組 ID 對應，改名不影響。
+- 刪除前需確認，預設群組也可以刪除。有儲存的條件使用該群組時，確認訊息會說明有幾組、會變回什麼預設值；刪除後的提示也會顯示實際變更的組數。
 - 使用者只能存取自己的群組。
+
+### F9 儲存的條件
+
+- 需要登入。訪客按下「套用條件」或「儲存條件」時，會說明用途並提供登入連結。
+- **儲存條件**：為目前的條件取名後儲存。名稱 1–40 字，同一位使用者不可重複。
+- 儲存內容為 F1 的所有條件。搜尋文字、排序、每頁筆數，以及「離我越近，越容易抽中」不會儲存。
+- **套用條件**：從清單選一組，取代目前的條件並留在原本的頁面；搜尋文字、排序與每頁筆數不變。
+- **編輯**：在帳號頁的「我的條件」修改名稱與所有條件，或刪除。
+- 所選的群組被刪除時，候選群組變回「全部餐廳」，排除群組變回第一個排除群組（沒有時為「無」），其他條件不變。
+- 使用者只能存取自己的條件，也不能指定別人的群組。
 
 ## 5. 資料模型
 
@@ -196,6 +210,8 @@ tests/                      自動化測試
 erDiagram
     users ||--o{ reviews : "撰寫"
     users ||--o{ groups : "擁有"
+    users ||--o{ saved_filters : "儲存"
+    groups |o--o{ saved_filters : "被選用"
     users ||--o{ review_likes : "按讚"
     restaurants ||--o{ reviews : "獲得"
     restaurants ||--o{ group_items : "被加入"
@@ -211,6 +227,7 @@ erDiagram
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
 | `group_items` | `group_id`, `restaurant_id` | 複合主鍵；隨群組刪除 |
+| `saved_filters` | `id`, `user_id`, `name`, `query`, `group_id`, `exclude_id` | (`user_id`, `name`) 唯一；`query` 為群組以外的條件，格式同網址參數；群組刪除時對應欄位設為空值，代表預設 |
 
 - 本機啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳；D1 則在部署時匯入 `build_worker.py` 產生的 SQL。
 - D1 的每個指令各自提交，沒有跨指令的交易。
@@ -224,7 +241,8 @@ erDiagram
 |---|:-:|---|---|---|
 | `GET /` | | 篩選參數 | 首頁 | |
 | `GET /restaurants` | | 篩選參數 | 餐廳列表頁 | |
-| `GET /groups` | | | 自訂群組頁 | |
+| `GET /account` | | | 帳號頁，未登入時顯示登入連結 | |
+| `GET /groups` | | | 舊網址，轉到帳號頁 | |
 | `POST /pick` | | 篩選參數；可另附 `exact`（只抽完全符合的餐廳）與 `latitude`、`longitude`（只接受請求內容） | 抽選結果，`picks` 加 1 | 404 無符合餐廳 |
 | `GET /restaurants/<id>` | | | 餐廳詳情 | 404 |
 | `GET /restaurants/<id>/reviews` | | `sort`, `page` | 評價區塊 | 404 |
@@ -233,13 +251,19 @@ erDiagram
 | `GET /groups/new` | ✓ | | 建立群組表單 | 401 |
 | `POST /groups` | ✓ | `name`, `kind` | 提示訊息 | 400、401 |
 | `GET /groups/<id>` | ✓ | | 管理群組 | 401、404 |
-| `DELETE /groups/<id>` | ✓ | | 提示訊息 | 401、404 |
+| `GET`、`POST /groups/<id>/name` | ✓ | `name` | 改名表單；提示訊息 | 400、401、404 |
+| `DELETE /groups/<id>` | ✓ | | 提示訊息，含變回預設的儲存條件數 | 401、404 |
 | `POST /groups/<id>/restaurants/<id>` | ✓ | | 切換餐廳是否在群組中 | 401、404 |
+| `GET /filters` | | 篩選參數 | 套用條件的清單，未登入時為登入連結 | |
+| `GET /filters/new` | | 篩選參數 | 儲存條件表單，未登入時為登入連結 | |
+| `POST /filters` | ✓ | `name`、篩選參數 | 提示訊息 | 400、401 |
+| `GET`、`POST /filters/<id>` | ✓ | `name`、篩選參數 | 編輯表單；提示訊息 | 400、401、404 |
+| `DELETE /filters/<id>` | ✓ | | 提示訊息 | 401、404 |
 | `GET /auth/google` | | | 轉到 Google 登入 | |
 | `GET /auth/google/callback` | | `code`, `state` | 回到原頁；第一次登入轉到取暱稱頁 | 失敗時回首頁並提示 |
 | `GET`、`POST /auth/nickname` | | `username` | 取暱稱頁；成功後建立帳號並回到原頁 | 400、401 |
 | `GET /privacy` | | | 隱私權政策，頁尾有連結 | |
-| `POST /auth/logout` | | | 重新整理頁面 | |
+| `POST /auth/logout` | | | 回到首頁 | |
 
 - **篩選參數**：`budget`、`area`（可重複）、`category`（可重複）、`type`（可重複）、`waiting`（0–3）、`lightness`（0 輕、1 不限、2 重）、`group`、`exclude`、`open`、`search`、`sort`、`page_size`、`page`。`exclude` 為排除群組的 ID，`0` 代表「無」；沒有提供或群組已不存在時，使用第一個排除群組。無效的值會改用預設值。
 - **提示與錯誤**：訊息放在 `HX-Trigger` 標頭，成功為 `toast`，失敗為 `failure`。表單的失敗訊息顯示在送出按鈕上方，其餘顯示為提示。
@@ -336,3 +360,5 @@ python app.py
 | F6 | 對同一則評價按讚兩次，讚數回到原本的值 |
 | F7 | 暱稱與他人重複時，回傳 400 並提示已被使用；`state` 或 `nonce` 不符時不會登入 |
 | F8 | 操作他人的群組時，回傳 404，且資料不變 |
+| F9 | 群組改名後，用到它的儲存條件仍選中同一個群組 |
+| F9 | 刪除 2 組儲存條件使用的群組時，刪除前後都會顯示 2 組，且只有該欄位變回預設 |

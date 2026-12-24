@@ -25,7 +25,7 @@ SUBMIT = {"hx-disabled-elt": "find button"}  # 送出期間停用按鈕，避免
 ICONS = {
     "home": "M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01",
     "restaurants": "M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2",
-    "groups": "M6 3h12v18l-6-4.5L6 21z",
+    "account": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20.5c.8-4 4-5.5 8-5.5s7.2 1.5 8 5.5",
 }
 
 
@@ -65,7 +65,7 @@ def page(tab, filters, user, content, message=None):
                 div(".wrap.bar")[
                     a(".brand", href=url_for("main.home") + filters.query(), translate="no")["清華吃"],
                     nav_links(tab, filters),
-                    account(user),
+                    account(user, filters),
                 ]
             ],
             main("#main")[content],
@@ -81,7 +81,7 @@ def page(tab, filters, user, content, message=None):
 
 def nav_links(tab, filters):
     """寬螢幕顯示在頂欄，手機固定在畫面底部。"""
-    tabs = (("home", "抽一家"), ("restaurants", "餐廳列表"), ("groups", "我的群組"))
+    tabs = (("home", "抽一家"), ("restaurants", "餐廳列表"), ("account", "帳號"))
     return nav("#nav.main-nav", aria_label="主選單")[
         (
             a(
@@ -93,11 +93,10 @@ def nav_links(tab, filters):
     ]
 
 
-def account(user):
+def account(user, filters):
     if user:
         return div("#account")[
-            span(".username", translate="no")[user["username"]],
-            button(".quiet", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
+            a(".username", href=url_for("main.account") + filters.query(), translate="no")[user["username"]]
         ]
     return div("#account")[login_link("用 Google 登入", ".quiet")]
 
@@ -164,6 +163,7 @@ def home_page(filters, groups, known, matches, top):
                 )[
                     hidden_inputs(filters, ("applied", "search", "sort", "page_size")),
                     div(".panel-head")[h2["條件"], a(".link", href=url_for("main.home"), data_clear=True)["清除條件"]],
+                    filter_actions(),
                     filter_fields(filters, groups, known),
                 ],
             ]
@@ -261,8 +261,8 @@ def up_to(levels):
     return (levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限")
 
 
-def filter_fields(filters, groups, known):
-    """首頁與餐廳列表共用的篩選欄位。"""
+def filter_fields(filters, groups, known, nearby=True):
+    """首頁、餐廳列表與編輯條件共用的篩選欄位。"""
     includes = {"": "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
     excludes = {g.id: g.name for g in groups if g.is_exclude}
     # 還沒有排除群組時不送出 0，之後登入或建立群組才會自動套用
@@ -274,7 +274,7 @@ def filter_fields(filters, groups, known):
                 input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
             ],
             # 沒有 name，所以不會進入網址；勾選後才由 app.js 詢問定位權限
-            label(".switch.nearby")[
+            nearby and label(".switch.nearby")[
                 input("#nearby", type="checkbox", autocomplete="off"), "離我越近，越容易抽中"
             ],
             div(".field-row")[
@@ -371,6 +371,7 @@ def restaurants_page(filters, result, groups, known, matches, relaxations):
         ],
         aside("#filterPanel.conditions")[
             div(".panel-head")[h2["條件"], a(".link", href=here, data_clear=True)["清除條件"]],
+            filter_actions(),
             filter_fields(filters, groups, known),
             panel_pick(filters, matches),
         ],
@@ -628,42 +629,37 @@ def review_form(r, own):
 # ---- 自訂群組 ----
 
 
-def groups_page(user, groups):
-    new_button = button(".primary", MODAL, type="button", hx_get=url_for("main.group_form"))["建立群組"]
-    return div(".wrap")[
-        div(".page-head")[h1["我的群組"], user and new_button],
-        div(
-            "#groups",
-            hx_get=url_for("main.groups"),
-            hx_trigger="catalog-changed from:body",
-            hx_select="#groups",
-            hx_swap="outerHTML",
-            hx_disinherit="*",
-        )[
-            [group_card(g) for g in groups] or p(".empty")["還沒有群組。建立一個，把常吃的餐廳收在一起。"]
-            if user
-            else groups_intro()
-        ],
-    ]
+def kind_label(group):
+    return "排除群組" if group.is_exclude else "候選群組"
 
 
-def groups_intro():
-    return div(".empty")[
-        p["登入後可以把常吃的餐廳收進候選群組，不想抽到的放進排除群組。"],
-        login_link("用 Google 登入", ".primary"),
-    ]
-
-
-def group_card(g):
-    kind = "排除群組" if g.is_exclude else "候選群組"
+def group_card(g, groups, saved_filters):
     return div(".group")[
-        div[h2[g.name], p[f"{len(g.items)} 家，{kind}"]],
+        div[h3[g.name], p[f"{len(g.items)} 家，{kind_label(g)}"]],
         button(".secondary", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id))["選餐廳"],
         button(
+            ".link", MODAL, type="button", hx_get=url_for("main.rename_form", group_id=g.id),
+            aria_label=f"改名：{g.name}",
+        )["改名"],
+        button(
             ".link", type="button", hx_delete=url_for("main.delete_group", group_id=g.id),
-            hx_confirm=f"要刪除「{g.name}」嗎？刪除後無法復原。", aria_label=f"刪除{g.name}", **SILENT,
+            hx_confirm=delete_warning(g, groups, saved_filters), aria_label=f"刪除{g.name}", **SILENT,
         )["刪除"],
     ]
+
+
+def delete_warning(group, groups, saved_filters):
+    """刪除前說明有幾組儲存條件會受影響，以及會變成什麼。"""
+    used = sum(s.uses(group) for s in saved_filters)
+    if not used:
+        return f"要刪除「{group.name}」嗎？刪除後無法復原。"
+    default = "全部餐廳"
+    if group.is_exclude:
+        default = next((g.name for g in groups if g.is_exclude and g != group), "無")
+    return (
+        f"要刪除「{group.name}」嗎？\n\n有 {used} 組儲存條件使用這個群組，"
+        f"刪除後它們的{kind_label(group)}會變回預設（{default}）。\n\n刪除後無法復原。"
+    )
 
 
 def manage_group(group, restaurants):
@@ -686,6 +682,165 @@ def group_form():
         ],
         form_error(),
         button(".primary.full")["建立群組"],
+    ]
+
+
+def rename_form(group):
+    return form(SILENT | SUBMIT, hx_post=url_for("main.rename_group", group_id=group.id))[
+        h2["群組改名"],
+        label(".field", for_="newName")["群組名稱"],
+        input("#newName", type="text", name="name", value=group.name, maxlength="40", required=True, autocomplete="off"),
+        form_error(),
+        button(".primary.full")["儲存"],
+    ]
+
+
+# ---- 儲存的條件 ----
+
+
+def filter_actions():
+    """條件區的「套用條件」與「儲存條件」，附上目前表單的內容。"""
+    return div(".filter-actions")[
+        (
+            button(".secondary", MODAL, type="button", hx_get=url_for(endpoint), hx_include="#filters")[text]
+            for text, endpoint in (("套用條件", "main.saved_filters"), ("儲存條件", "main.save_filter_form"))
+        )
+    ]
+
+
+def describe(filters, groups):
+    """用一行文字說明條件內容。"""
+    names = {g.id: g.name for g in groups}
+    excluded = catalog.excluded_group(filters, groups)
+    parts = [
+        f"預算 ${filters.budget}",
+        filters.open_now and "營業中",
+        filters.waits_limited and f"等待{up_to(catalog.WAITING)[filters.waiting]}",
+        filters.lightness_limited and f"清淡程度{catalog.LIGHTNESS_CHOICES[filters.lightness]}",
+        *("、".join(values) for values in (filters.areas, filters.categories, filters.types)),
+        f"候選：{names.get(filters.group, '全部餐廳')}",
+        f"排除：{excluded.name if excluded else '無'}",
+    ]
+    return "｜".join(filter(None, parts))
+
+
+def saved_intro(heading):
+    return fragment[
+        h2[heading],
+        p["登入後可以把常用的條件存起來，下次一鍵套用。"],
+        login_link("用 Google 登入", ".primary.full"),
+    ]
+
+
+def apply_menu(saved_filters, groups, current, endpoint):
+    """只換條件，搜尋文字、排序與每頁筆數維持不變。"""
+    view_state = {"search": current.search, "sort": current.sort, "page_size": current.page_size}
+    return fragment[
+        h2["套用條件"],
+        div(".saved-list")[
+            (
+                a(href=url_for(endpoint) + s.filters.query(**view_state))[b[s.name], span[describe(s.filters, groups)]]
+                for s in saved_filters
+            )
+        ]
+        if saved_filters
+        else p(".empty")["還沒有儲存的條件。設好條件後，按「儲存條件」就會出現在這裡。"],
+        saved_filters and a(".link", href=url_for("main.account"))["編輯我的條件"],
+    ]
+
+
+def name_field(value=""):
+    return fragment[
+        label(".field", for_="savedName")["條件名稱"],
+        input(
+            "#savedName", type="text", name="name", value=value, maxlength="40", required=True,
+            autocomplete="off", placeholder="例如：下課快速吃…",
+        ),
+    ]
+
+
+def save_filter_form(filters, groups):
+    return form(SILENT | SUBMIT, hx_post=url_for("main.create_saved_filter"))[
+        h2["儲存條件"],
+        p(".muted")[describe(filters, groups)],
+        (input(type="hidden", name=k, value=str(v)) for k, v in filters.pairs()),
+        name_field(),
+        form_error(),
+        button(".primary.full")["儲存"],
+    ]
+
+
+def edit_filter_form(saved, groups, known):
+    return form(SILENT | SUBMIT, hx_post=url_for("main.update_saved_filter", saved_id=saved.id))[
+        h2["編輯條件"],
+        name_field(saved.name),
+        div(".conditions.edit-conditions")[filter_fields(saved.filters, groups, known, nearby=False)],
+        form_error(),
+        button(".primary.full")["儲存變更"],
+    ]
+
+
+def saved_card(s, groups):
+    return div(".group")[
+        div[h3[s.name], p[describe(s.filters, groups)]],
+        a(".secondary", href=url_for("main.home") + s.filters.query(), aria_label=f"套用{s.name}")["套用"],
+        button(
+            ".link", MODAL, type="button", hx_get=url_for("main.edit_filter_form", saved_id=s.id),
+            aria_label=f"編輯{s.name}",
+        )["編輯"],
+        button(
+            ".link", type="button", hx_delete=url_for("main.delete_saved_filter", saved_id=s.id),
+            hx_confirm=f"要刪除「{s.name}」嗎？刪除後無法復原。", aria_label=f"刪除{s.name}", **SILENT,
+        )["刪除"],
+    ]
+
+
+# ---- 帳號頁 ----
+
+
+def account_page(user, groups, saved_filters):
+    return div(".wrap.account-page")[
+        div(".page-head")[
+            div[h1["帳號"], p["暱稱：", b(translate="no")[user["username"]]]],
+            button(".secondary", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
+        ],
+        div(
+            "#mine",
+            # 群組與條件互相影響（改名、刪除），所以一起更新
+            hx_get=url_for("main.account"),
+            hx_trigger="catalog-changed from:body",
+            hx_select="#mine",
+            hx_swap="outerHTML",
+            hx_disinherit="*",
+        )[
+            section[
+                div(".page-head")[h2["我的條件"]],
+                div(".groups")[
+                    [saved_card(s, groups) for s in saved_filters]
+                    or p(".empty")["還沒有儲存的條件。到「抽一家」或「餐廳列表」設好條件，再按「儲存條件」。"]
+                ],
+            ],
+            section[
+                div(".page-head")[
+                    h2["我的群組"],
+                    button(".primary", MODAL, type="button", hx_get=url_for("main.group_form"))["建立群組"],
+                ],
+                div(".groups")[
+                    [group_card(g, groups, saved_filters) for g in groups]
+                    or p(".empty")["還沒有群組。建立一個，把常吃的餐廳收在一起。"]
+                ],
+            ],
+        ],
+    ]
+
+
+def account_intro():
+    return div(".wrap.account-page")[
+        div(".page-head")[h1["帳號"]],
+        div(".empty")[
+            p["登入後可以儲存常用的條件，把常吃的餐廳收進候選群組，不想抽到的放進排除群組。"],
+            login_link("用 Google 登入", ".primary"),
+        ],
     ]
 
 
@@ -715,11 +870,11 @@ PRIVACY = (
     ("我們會儲存的資料", (
         "Google 帳號識別碼：Google 提供的一串代號，只用來確認是同一個人登入。",
         "你取的暱稱，以及你留下的評分、評論、評價時間和按讚。",
-        "你建立的群組，以及群組裡的餐廳。",
+        "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。",
         "每家餐廳被抽中的總次數，不會記錄是誰抽的。",
     )),
     ("我們不會取得的資料", ("你在 Google 上的姓名、信箱、頭像和密碼。",)),
-    ("公開的內容", ("暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組只有你自己看得到。",)),
+    ("公開的內容", ("暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組和儲存的條件只有你自己看得到。",)),
     ("位置", ("只有在你勾選「離我越近，越容易抽中」並同意後才會取得，用來計算當次抽選的距離，不會儲存。",)),
     ("Cookie", ("只使用維持登入和顯示提示所需的 Cookie，沒有廣告或追蹤用途。",)),
     ("資料的使用與存放", (

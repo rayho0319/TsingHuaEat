@@ -22,7 +22,7 @@ def picks(app):
 
 
 def test_pages_render(client):
-    for path in ("/", "/restaurants", "/groups", "/restaurants/1", "/privacy"):
+    for path in ("/", "/restaurants", "/account", "/restaurants/1", "/privacy"):
         assert client.get(path).status_code == 200, path
 
 
@@ -119,7 +119,7 @@ def test_login_needs_configuration(app, client):
 
 
 def test_members_only_actions(client):
-    for path in ("/restaurants/1/reviews", "/reviews/1/like", "/groups", "/groups/1/restaurants/1"):
+    for path in ("/restaurants/1/reviews", "/reviews/1/like", "/groups", "/groups/1/restaurants/1", "/groups/1/name", "/filters", "/filters/1"):
         assert client.post(path, headers=HTMX).status_code == 401, path
 
 
@@ -174,13 +174,13 @@ def test_groups_are_private(app, member):
     assert other.get("/groups/1").status_code == 404
     assert other.post("/groups/1/restaurants/1", headers=HTMX).status_code == 404
     assert other.delete("/groups/1", headers=HTMX).status_code == 404
-    assert "我的最愛" in member.get("/groups").text
+    assert "我的最愛" in member.get("/account").text
 
 
 def test_delete_group_with_items(member):
     member.post("/groups/1/restaurants/1", headers=HTMX)
     assert member.delete("/groups/1", headers=HTMX).status_code == 200
-    assert "我的最愛" not in member.get("/groups").text
+    assert "我的最愛" not in member.get("/account").text
 
 
 def test_session_of_deleted_user_is_ignored(client):

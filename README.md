@@ -57,6 +57,7 @@ python app.py
 | `tsinghua_eat/places.py` | 建築座標（© OpenStreetMap 貢獻者）與距離計算 |
 | `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |
+| `tsinghua_eat/saved.py` | 儲存的篩選條件 |
 | `tsinghua_eat/google.py` | Google 登入 |
 | `tsinghua_eat/db.py` | 資料庫連線與資料表 |
 | `tsinghua_eat/d1.py` | Cloudflare D1 資料庫連線 |
@@ -87,7 +88,7 @@ uv run pywrangler dev
 5. 設定 Google 登入：在 `wrangler.toml` 的 `[vars]` 填入 `GOOGLE_CLIENT_ID`，再執行 `uv run pywrangler secret put GOOGLE_CLIENT_SECRET`
 6. 部署：`uv run pywrangler deploy`
 
-之後修改程式只需重做第 6 步；修改 `data/restaurants.csv` 則重做第 3 步，會保留評價與抽選次數。
+之後修改程式只需重做第 6 步；新增資料表或修改 `data/restaurants.csv` 時，先重做第 3 步，會保留評價與抽選次數。
 
 ## 開發
 
