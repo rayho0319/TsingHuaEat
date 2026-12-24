@@ -1,10 +1,11 @@
 import random
 from collections import Counter
+from datetime import datetime
 
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from tsinghua_eat import catalog, db, wheel
+from tsinghua_eat import catalog, db, hours, places, weights, wheel
 from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
 from tsinghua_eat.members import Group
 
@@ -15,6 +16,10 @@ def shop(id, **changes):
         price_min=80, price_max=120, avg_rating=None, review_count=0,
     )
     return Restaurant(id=id, **(values | changes))
+
+
+def equal(restaurants):
+    return [(r, 1) for r in restaurants]
 
 
 def ids(restaurants):
@@ -117,15 +122,169 @@ def test_wheel_pointer_lands_on_winner():
     rng = random.Random(1)
     for size in (2, 3, 8, 20):
         for _ in range(200):
-            spin = wheel.spin([shop(i) for i in range(size)], rng)
-            assert len(spin.items) == wheel.SLICES
-            landed = int((-spin.rotation % 360) // wheel.SLICE_ANGLE)
+            spin = wheel.spin(equal(shop(i) for i in range(size)), rng)
+            assert len(spin.items) == min(size, wheel.MAX_SLICES)
+            assert len({r.name for r in spin.items}) == len(spin.items)
+            landed = int((-spin.rotation % 360) // spin.slice_angle)
             assert spin.items[landed].id == spin.winner.id
 
 
 def test_wheel_is_fair_and_handles_small_lists():
     rng = random.Random(2)
-    counts = Counter(wheel.spin([shop(i) for i in range(4)], rng).winner.id for _ in range(4000))
+    counts = Counter(wheel.spin(equal(shop(i) for i in range(4)), rng).winner.id for _ in range(4000))
     assert all(850 < n < 1150 for n in counts.values())
     assert wheel.spin([]) is None
-    assert wheel.spin([shop(1)]).items == []
+    assert wheel.spin(equal([shop(1)])).items == []
+
+
+def test_wheel_shows_branches_with_same_name_once():
+    rng = random.Random(3)
+    shops = [shop(1, name="7-ELEVEN"), shop(2, name="7-ELEVEN", area="教學大樓"), shop(3), shop(4)]
+    winners = Counter()
+    for _ in range(4000):
+        spin = wheel.spin(equal(shops), rng)
+        winners[spin.winner.id] += 1
+        assert sorted(r.name for r in spin.items) == ["7-ELEVEN", "店3", "店4"]
+        assert spin.winner in spin.items
+    assert all(850 < winners[r.id] < 1150 for r in shops)
+    assert wheel.spin(equal(shops[:2])).items == []
+
+
+def test_description_is_split_into_info():
+    text = "20:00後休息 | 0911-684-701 | 11:00-20:00 | 每周日暫停營業。"
+    assert shop(1, description=text).info == [("📞", "0911-684-701"), ("🕒", "11:00-20:00"), ("📅", "每周日暫停營業。")]
+    assert shop(1, description="24 小時營業 | 24小時").hours == "24小時"
+
+
+def test_every_restaurant_has_hours(app):
+    with app.app_context():
+        assert all(r.hours != "營業時間待補充" for r in catalog.all_restaurants())
+
+
+def at(day, time):
+    """2026-12-21 是星期一；day 為 1–7。"""
+    return datetime.fromisoformat(f"2026-12-{20 + day} {time}")
+
+
+def test_opening_status():
+    text = "一二三四 11:00-14:00 17:00-20:00; 五 11:00-14:00; 日 0:00-24:00"
+    cases = {
+        (1, "10:59"): "休息中", (1, "11:00"): "營業中", (1, "14:00"): "休息中", (1, "19:59"): "營業中",
+        (5, "18:00"): "休息中", (6, "12:00"): "今日公休", (7, "00:00"): "營業中", (7, "23:59"): "營業中",
+    }
+    for (day, time), expected in cases.items():
+        assert hours.status(text, at(day, time)) == expected
+    assert hours.status("", at(1, "12:00")) is None
+    assert hours.now().utcoffset().total_seconds() == 8 * 3600
+
+
+@pytest.mark.parametrize("text", ["一 11:00", "一 14:00-11:00", "八 11:00-14:00", "一 11:00-25:00", "一", "一 9-17"])
+def test_invalid_opening_hours_are_rejected(text):
+    with pytest.raises(ValueError):
+        hours.parse(text)
+
+
+def test_open_now_filter_hides_closed_and_unknown():
+    shops = [shop(1, open_hours="每天 7:00-24:00"), shop(2, open_hours="一 11:00-14:00"), shop(3)]
+    noon, evening = at(1, "12:00"), at(1, "18:00")
+    assert ids(apply_filters(shops, Filters(), moment=evening)) == [1, 2, 3]
+    assert ids(apply_filters(shops, Filters(open_now=True), moment=noon)) == [1, 2]
+    assert ids(apply_filters(shops, Filters(open_now=True), moment=evening)) == [1]
+
+
+def test_every_restaurant_has_opening_hours(app):
+    with app.app_context():
+        assert all(hours.parse(r.open_hours or "") for r in catalog.all_restaurants())
+
+
+def test_weight_formula():
+    def weight(*matches):
+        return weights.weight(dict(enumerate(matches)))
+
+    assert weight() == 1
+    assert weight(False, False) == 0
+    assert [weight(*[True] * n) for n in range(1, 6)] == [1, 3, 9, 27, 81]
+    assert weight(True, False, True) == weight(True, True)
+
+
+def test_draw_weights_follow_matched_preferences():
+    shops = [
+        shop(1, category="麵食", waiting="極快", lightness="輕", type="早餐、午晚餐"),
+        shop(2, category="麵食", waiting="快", lightness="重", type="午晚餐"),
+        shop(3, category="飯類", waiting="慢", lightness="中", type="飲料店"),
+        shop(4, category="飯類", waiting="慢", lightness="重", type="午晚餐"),
+        shop(5, category="麵食"),  # 還沒有資料的欄位視為不符合
+        shop(6, category="麵食", waiting="極快", lightness="輕", type="早餐", price_min=200, price_max=250),
+    ]
+    filters = Filters(categories=("麵食",), types=("早餐",), waiting=1, lightness=1)
+    drawn = {r.id: w for r, w in catalog.draw_candidates(shops, filters)}
+    assert drawn == {1: 27, 2: 3, 3: 1, 5: 1}  # 4 一項都不符合；6 超出預算
+    assert ids(apply_filters(shops, filters)) == [1]
+    assert {w for _, w in catalog.draw_candidates(shops, Filters())} == {1}
+
+
+def test_required_conditions_never_become_weights():
+    shops = [shop(1, open_hours="每天 11:00-14:00"), shop(2, open_hours="每天 11:00-20:00"), shop(3, open_hours="每天 0:00-24:00")]
+    groups = [Group(1, "不吃", "exclude", frozenset({3}))]
+    filters = Filters(categories=("飯類",), open_now=True)
+    assert ids(r for r, _ in catalog.draw_candidates(shops, filters, groups, at(1, "18:00"))) == [2]
+
+
+def test_wheel_respects_weights():
+    rng = random.Random(4)
+    weighted = [(shop(1), 9), (shop(2), 3), (shop(3), 1)]
+    counts = Counter(wheel.spin(weighted, rng).winner.id for _ in range(13000))
+    assert abs(counts[1] - 9000) < 300 and abs(counts[2] - 3000) < 300 and abs(counts[3] - 1000) < 200
+
+
+def test_level_filters_round_trip():
+    filters = Filters(types=("早餐", "飲料店"), waiting=0, lightness=1)
+    assert Filters.from_args(MultiDict(filters.pairs())) == filters
+    assert filters.active_count == 4
+    unlimited = Filters.from_args(MultiDict({"waiting": "99", "lightness": "x"}))
+    assert not unlimited.waits_limited and not unlimited.lightness_limited
+
+
+@pytest.mark.parametrize(
+    "column, value", [("waiting", "很快"), ("lightness", "清淡"), ("type", "早餐、宵夜"), ("open_hours", "一 9-17")]
+)
+def test_csv_mistakes_name_the_restaurant_and_column(app, tmp_path, column, value):
+    path = tmp_path / "restaurants.csv"
+    path.write_text(f"name,area,category,price_min,price_max,description,{column}\n測試店,小吃部,飯類,,,,{value}\n", "utf-8")
+    with app.app_context(), pytest.raises(ValueError, match=f"測試店.*{column}"):
+        catalog.sync_from_csv(path)
+
+
+FOOD_COURT = places.BUILDINGS["小吃部"]
+
+
+def test_every_restaurant_area_has_a_position(app):
+    with app.app_context():
+        assert [r.area for r in catalog.all_restaurants() if places.locate(r.area) is None] == []
+
+
+def test_distance_and_factor():
+    assert places.distance("小吃部", FOOD_COURT) == 0
+    assert 2700 < places.distance("綜合教學大樓", FOOD_COURT) < 3000
+    assert places.distance("不明地點", FOOD_COURT) is None and places.distance("小吃部", None) is None
+    assert weights.distance_factors([0, 1000, 3000, None]) == pytest.approx([1, 1 / 2, 1 / 4, 7 / 12])
+    assert weights.distance_factors([None]) == [1]
+    assert [places.distance_label(m) for m in (0, 344, 2869)] == ["10 公尺", "340 公尺", "2.9 公里"]
+
+
+@pytest.mark.parametrize("values", [(None, None), ("", ""), ("x", "1"), ("nan", "1"), ("91", "0"), ("0", "inf")])
+def test_invalid_positions_are_ignored(values):
+    assert places.parse_position(*values) is None
+
+
+def test_distance_multiplies_weight_but_never_overrides_required_conditions():
+    shops = [
+        shop(1, area="小吃部"),
+        shop(2, area="綜合教學大樓"),
+        shop(3, area="小吃部", price_min=200, price_max=250),
+        shop(4, area="小吃部", category="麵食"),
+    ]
+    filters = Filters(categories=("飯類",))
+    drawn = {r.id: w for r, w in catalog.draw_candidates(shops, filters, position=FOOD_COURT)}
+    assert set(drawn) == {1, 2} and drawn[1] == 1 and 0.25 < drawn[2] < 0.27
+    assert {w for _, w in catalog.draw_candidates(shops, filters)} == {1}

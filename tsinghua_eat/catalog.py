@@ -1,17 +1,22 @@
 """餐廳資料：從 CSV 同步、查詢、篩選、排序、分頁、排行榜。"""
 import csv
+import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
 
-from . import db
+from . import db, hours, places, weights
 
-AREAS = ("小吃部", "水木餐廳", "風雲樓", "其他")
+AREAS = ("小吃部", "水木", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
+TYPES = ("早餐", "午晚餐", "飲料店")
+# 由低到高排列，滑桿選的是上限；拉到最右邊代表不限
+WAITING = ("極快", "快", "中", "慢")
+LIGHTNESS = ("輕", "中", "重")
 SORTS = {
     "default": "預設排序",
     "rating": "評分最高",
     "price": "價格最低",
-    "popular": "熱門排行 ✨",
+    "popular": "最常抽中",
 }
 PAGE_SIZES = {6: "每頁 6 間", 12: "每頁 12 間", 24: "每頁 24 間", 999: "顯示全部"}
 BUDGET_MIN, BUDGET_MAX, BUDGET_STEP, BUDGET_DEFAULT = 50, 300, 10, 150
@@ -49,6 +54,15 @@ class Restaurant:
     price_max: int | None
     avg_rating: float | None
     review_count: int
+    open_hours: str | None = None
+    waiting: str | None = None
+    lightness: str | None = None
+    type: str | None = None
+
+    @property
+    def types(self):
+        """一家店可以有多種類型，例如「早餐、午晚餐」。"""
+        return tuple(filter(None, re.split(r"[、,，/\s]+", self.type or "")))
 
     @property
     def has_price(self):
@@ -57,10 +71,10 @@ class Restaurant:
     @property
     def price_label(self):
         if not self.has_price:
-            return "價格待補充"
+            return "價格未知"
         if self.price_min == self.price_max:
-            return f"NT$ {self.price_min}"
-        return f"NT$ {self.price_min}～{self.price_max}"
+            return f"${self.price_min}"
+        return f"${self.price_min}–{self.price_max}"
 
     @property
     def rating_label(self):
@@ -68,7 +82,7 @@ class Restaurant:
 
     @property
     def area_group(self):
-        for keyword, group in (("小吃部", "小吃部"), ("水木", "水木餐廳"), ("風雲", "風雲樓")):
+        for keyword, group in (("小吃部", "小吃部"), ("水木", "水木"), ("風雲", "風雲樓")):
             if keyword in self.area:
                 return group
         return "其他"
@@ -79,6 +93,28 @@ class Restaurant:
             if any(keyword in self.name for keyword in keywords):
                 return icon
         return CATEGORY_ICONS.get(self.category, "🍽️")
+
+    @property
+    def info(self):
+        """把描述拆成 (圖示, 文字)，並略過「20:00後休息」這類匯入當下的狀態。"""
+        icons = []
+        for part in filter(None, (text.strip() for text in self.description.split("|"))):
+            if part.endswith(("後休息", "開始營業", "小時營業")):
+                continue
+            if "暫停營業" in part:
+                icons.append(("📅", part))
+            elif re.search(r"\d:\d\d|24小時", part):
+                icons.append(("🕒", part))
+            else:
+                icons.append(("📞", part))
+        return icons
+
+    @property
+    def hours(self):
+        return next((text for icon, text in self.info if icon == "🕒"), "營業時間待補充")
+
+    def status(self, moment=None):
+        return hours.status(self.open_hours, moment or hours.now())
 
     def matches(self, keyword):
         text = " ".join((self.name, self.area_group, self.area, self.description))
@@ -92,6 +128,11 @@ def _to_int(value, default=None):
         return default
 
 
+def _level(value, levels):
+    highest = len(levels) - 1
+    return min(max(_to_int(value, highest), 0), highest)
+
+
 @dataclass(frozen=True)
 class Filters:
     """所有篩選狀態都放在網址參數，重新整理或分享連結都會保留。"""
@@ -99,8 +140,12 @@ class Filters:
     budget: int = BUDGET_DEFAULT
     areas: tuple = field(default=())
     categories: tuple = field(default=())
+    types: tuple = field(default=())
+    waiting: int = len(WAITING) - 1  # WAITING 的索引，代表可接受的上限
+    lightness: int = len(LIGHTNESS) - 1
     group: int | None = None
     exclude: bool = True
+    open_now: bool = False
     search: str = ""
     sort: str = "default"
     page_size: int = 12
@@ -115,9 +160,13 @@ class Filters:
             budget=min(max(budget, BUDGET_MIN), BUDGET_MAX),
             areas=tuple(a for a in AREAS if a in args.getlist("area")),
             categories=tuple(c for c in CATEGORIES if c in args.getlist("category")),
+            types=tuple(t for t in TYPES if t in args.getlist("type")),
+            waiting=_level(args.get("waiting"), WAITING),
+            lightness=_level(args.get("lightness"), LIGHTNESS),
             group=_to_int(args.get("group")),
             # 未勾選的 checkbox 不會送出，靠 applied 區分「取消勾選」與「尚未設定」
             exclude="exclude" in args if "applied" in args else True,
+            open_now="open" in args,
             search=args.get("search", "").strip(),
             sort=sort if sort in SORTS else "default",
             page_size=page_size if page_size in PAGE_SIZES else 12,
@@ -129,16 +178,48 @@ class Filters:
         pairs = [("applied", "1"), ("budget", self.budget)]
         pairs += [("area", a) for a in self.areas]
         pairs += [("category", c) for c in self.categories]
+        pairs += [("type", t) for t in self.types]
+        if self.waits_limited:
+            pairs.append(("waiting", self.waiting))
+        if self.lightness_limited:
+            pairs.append(("lightness", self.lightness))
         if self.group:
             pairs.append(("group", self.group))
         if self.exclude:
             pairs.append(("exclude", "1"))
+        if self.open_now:
+            pairs.append(("open", "1"))
         if self.search:
             pairs.append(("search", self.search))
         pairs += [("sort", self.sort), ("page_size", self.page_size)]
         if self.page > 1:
             pairs.append(("page", self.page))
         return [(k, v) for k, v in pairs if k not in skip]
+
+    @property
+    def waits_limited(self):
+        return self.waiting < len(WAITING) - 1
+
+    @property
+    def lightness_limited(self):
+        return self.lightness < len(LIGHTNESS) - 1
+
+    @property
+    def active_count(self):
+        """已調整的篩選條件數量，不含搜尋與排序。"""
+        return sum(
+            (
+                self.budget != BUDGET_DEFAULT,
+                len(self.areas),
+                len(self.categories),
+                len(self.types),
+                self.waits_limited,
+                self.lightness_limited,
+                self.group is not None,
+                not self.exclude,
+                self.open_now,
+            )
+        )
 
     def query(self, **changes):
         current = replace(self, **changes)
@@ -160,6 +241,24 @@ def paginate(items, number, size):
     return Page(items[start : start + size], number, total_pages, len(items))
 
 
+def _check(values):
+    """啟動時檢查 CSV 內容，讓填錯的欄位容易找到。"""
+    where = f"restaurants.csv「{values['name']}（{values['area']}）」"
+    try:
+        hours.parse(values["open_hours"])
+    except ValueError as error:
+        raise ValueError(f"{where}的 open_hours 有誤：{error}") from error
+    types = Restaurant(0, "", "", "", "", 0, None, None, None, 0, type=values["type"]).types
+    for column, filled, allowed in (
+        ("waiting", [values["waiting"]], WAITING),
+        ("lightness", [values["lightness"]], LIGHTNESS),
+        ("type", types, TYPES),
+    ):
+        for value in filled:
+            if value and value not in allowed:
+                raise ValueError(f"{where}的 {column} 有誤：{value}（可填：{'、'.join(allowed)}）")
+
+
 def sync_from_csv(path):
     """以「店名＋區域」比對，新增或更新餐廳，保留 ID、評價與抽選次數。"""
     with open(path, encoding="utf-8-sig", newline="") as file:
@@ -174,22 +273,29 @@ def sync_from_csv(path):
                 "price_min": _to_int(row["price_min"]),
                 "price_max": _to_int(row["price_max"]),
             }
+            for column in ("open_hours", "waiting", "lightness", "type"):
+                values[column] = (row.get(column) or "").strip()
+            _check(values)
             updated = c.execute(
                 """UPDATE restaurants SET category=:category, description=:description,
-                   price_min=:price_min, price_max=:price_max
+                   price_min=:price_min, price_max=:price_max, open_hours=:open_hours,
+                   waiting=:waiting, lightness=:lightness, type=:type
                    WHERE name=:name AND area=:area""",
                 values,
             ).rowcount
             if not updated:
                 c.execute(
-                    """INSERT INTO restaurants(name, area, category, description, price_min, price_max)
-                       VALUES(:name, :area, :category, :description, :price_min, :price_max)""",
+                    """INSERT INTO restaurants(name, area, category, description, price_min, price_max,
+                       open_hours, waiting, lightness, type)
+                       VALUES(:name, :area, :category, :description, :price_min, :price_max,
+                       :open_hours, :waiting, :lightness, :type)""",
                     values,
                 )
 
 
 SELECT = """
-SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max,
+SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max, r.open_hours,
+       r.waiting, r.lightness, r.type,
        ROUND(AVG(v.rating), 1) AS avg_rating, COUNT(v.id) AS review_count
 FROM restaurants r LEFT JOIN reviews v ON v.restaurant_id = r.id
 """
@@ -205,7 +311,30 @@ def find(restaurant_id):
     return Restaurant(**dict(row)) if row else None
 
 
-def apply_filters(restaurants, filters, groups=(), use_search=True):
+def known_fields(restaurants):
+    """哪些選填欄位已經有資料；還沒有資料的條件不會顯示在畫面上。"""
+    return {name for name in ("waiting", "lightness", "type") if any(getattr(r, name) for r in restaurants)}
+
+
+def preferences(r, filters):
+    """使用者設定的每項偏好是否符合。沒有資料的餐廳視為不符合。"""
+    result = {}
+    if filters.areas:
+        result["區域"] = r.area_group in filters.areas
+    if filters.categories:
+        result["種類"] = r.category in filters.categories
+    if filters.types:
+        result["餐廳類型"] = any(t in filters.types for t in r.types)
+    if filters.waits_limited:
+        result["等待時間"] = r.waiting in WAITING[: filters.waiting + 1]
+    if filters.lightness_limited:
+        result["清淡程度"] = r.lightness in LIGHTNESS[: filters.lightness + 1]
+    return result
+
+
+def available(restaurants, filters, groups=(), moment=None):
+    """必要條件：預算、營業中、只看群組、不吃清單。不符合的餐廳一律排除。"""
+    moment = moment or hours.now()
     chosen = next((g for g in groups if g.id == filters.group and not g.is_exclude), None)
     excluded = set()
     if filters.exclude:
@@ -214,14 +343,35 @@ def apply_filters(restaurants, filters, groups=(), use_search=True):
     def keep(r):
         return (
             (not r.has_price or r.price_min <= filters.budget)
-            and (not filters.areas or r.area_group in filters.areas)
-            and (not filters.categories or r.category in filters.categories)
             and (chosen is None or r.id in chosen.items)
             and r.id not in excluded
-            and (not use_search or r.matches(filters.search))
+            and (not filters.open_now or r.status(moment) == "營業中")
         )
 
-    return sort_restaurants([r for r in restaurants if keep(r)], filters.sort)
+    return [r for r in restaurants if keep(r)]
+
+
+def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None):
+    """餐廳列表：必要條件與偏好都要全部符合。"""
+    matched = [
+        r
+        for r in available(restaurants, filters, groups, moment)
+        if all(preferences(r, filters).values()) and (not use_search or r.matches(filters.search))
+    ]
+    return sort_restaurants(matched, filters.sort)
+
+
+def draw_candidates(restaurants, filters, groups=(), moment=None, position=None):
+    """抽選：符合必要條件，且至少符合一項偏好。回傳 [(餐廳, 權重), ...]。
+
+    position 是使用者同意提供的（緯度, 經度），有提供時離得越近權重越高。
+    """
+    weighted = [(r, weights.weight(preferences(r, filters))) for r in available(restaurants, filters, groups, moment)]
+    candidates = [(r, w) for r, w in weighted if w]
+    if position is None:
+        return candidates
+    factors = weights.distance_factors([places.distance(r.area, position) for r, _ in candidates])
+    return [(r, w * factor) for (r, w), factor in zip(candidates, factors)]
 
 
 def sort_restaurants(restaurants, sort):
@@ -234,4 +384,6 @@ def sort_restaurants(restaurants, sort):
 
 
 def leaderboard(restaurants, size=5):
-    return sorted(restaurants, key=lambda r: -((r.avg_rating or 0) * 10 + r.picks))[:size]
+    """平均評分 × 10 + 抽選次數；還沒有評分也沒被抽過的餐廳不列入。"""
+    ranked = [r for r in restaurants if r.avg_rating or r.picks]
+    return sorted(ranked, key=lambda r: -((r.avg_rating or 0) * 10 + r.picks))[:size]

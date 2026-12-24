@@ -4,7 +4,7 @@ from functools import wraps
 
 from flask import Blueprint, Response, flash, g, get_flashed_messages, request, session
 
-from . import catalog, members, views, wheel
+from . import catalog, members, places, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -35,7 +35,8 @@ def load_user():
 
 @bp.errorhandler(UserError)
 def show_error(error):
-    return notify(toast=str(error), status=error.status)
+    # 表單會把訊息顯示在欄位旁，其他情況顯示為提示
+    return notify(status=error.status, failure=str(error))
 
 
 def user_id():
@@ -70,15 +71,27 @@ def render_page(tab, content, filters):
 @bp.get("/")
 def home():
     filters = catalog.Filters.from_args(request.args)
-    return render_page("home", views.home_page(filters, members.groups(user_id())), filters)
+    shops = catalog.all_restaurants()
+    groups = members.groups(user_id())
+    content = views.home_page(
+        filters,
+        groups,
+        catalog.known_fields(shops),
+        drawable=len(catalog.draw_candidates(shops, filters, groups)),
+        exact=len(catalog.apply_filters(shops, filters, groups, use_search=False)),
+        top=catalog.leaderboard(shops),
+    )
+    return render_page("home", content, filters)
 
 
 @bp.get("/restaurants")
 def restaurants():
     filters = catalog.Filters.from_args(request.args)
-    matched = catalog.apply_filters(catalog.all_restaurants(), filters, members.groups(user_id()))
+    groups = members.groups(user_id())
+    shops = catalog.all_restaurants()
+    matched = catalog.apply_filters(shops, filters, groups)
     result = catalog.paginate(matched, filters.page, filters.page_size)
-    return render_page("restaurants", views.restaurants_page(filters, result), filters)
+    return render_page("restaurants", views.restaurants_page(filters, result, groups, catalog.known_fields(shops)), filters)
 
 
 @bp.get("/groups")
@@ -87,25 +100,20 @@ def groups():
     return render_page("groups", views.groups_page(g.user, members.groups(user_id())), filters)
 
 
-# ---- 抽選與排行榜 ----
+# ---- 抽選 ----
 
 
 @bp.post("/pick")
 def pick():
     filters = catalog.Filters.from_args(request.values)
-    candidates = catalog.apply_filters(
-        catalog.all_restaurants(), filters, members.groups(user_id()), use_search=False
-    )
-    spin = wheel.spin(candidates)
+    # 位置只從請求內容讀取，不放在網址，也不儲存
+    position = places.parse_position(request.form.get("latitude"), request.form.get("longitude"))
+    shops = catalog.all_restaurants()
+    spin = wheel.spin(catalog.draw_candidates(shops, filters, members.groups(user_id()), position=position))
     if spin is None:
-        raise UserError("沒有符合條件的餐廳", 404)
+        raise UserError("沒有符合條件的餐廳，請放寬條件", 404)
     wheel.record_pick(spin.winner.id)
-    return str(views.spin_result(spin, filters))
-
-
-@bp.get("/leaderboard")
-def leaderboard():
-    return str(views.leaderboard(catalog.leaderboard(catalog.all_restaurants())))
+    return str(views.spin_result(spin, filters, position))
 
 
 # ---- 餐廳詳情與評價 ----
@@ -207,7 +215,7 @@ def auth(mode):
     uid = action(request.form.get("username", ""), request.form.get("password", ""))
     session.clear()
     session["uid"] = uid
-    return refresh_with("歡迎使用清華吃")
+    return refresh_with("已登入" if mode == "login" else "已註冊並登入")
 
 
 @bp.post("/auth/logout")

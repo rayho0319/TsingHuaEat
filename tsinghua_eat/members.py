@@ -8,7 +8,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import db
 
 REVIEWS_PER_PAGE = 10
-REVIEW_SORTS = {"newest": "最新評價", "likes": "最多讚 👍"}
+REVIEW_SORTS = {"newest": "最新評價", "likes": "最多讚"}
 KINDS = ("include", "exclude")
 
 
@@ -30,7 +30,7 @@ def find_user(user_id):
 def _credentials(username, password):
     username = username.strip()
     if not 3 <= len(username) <= 32 or not 6 <= len(password) <= 128:
-        raise UserError("帳號需 3–32 字，密碼需 6–128 字")
+        raise UserError("帳號要 3–32 字，密碼要 6–128 字，請修改後再試")
     return username, password
 
 
@@ -47,7 +47,7 @@ def register(username, password):
                 [(user_id, "我的最愛", "include"), (user_id, "不吃清單", "exclude")],
             )
     except sqlite3.IntegrityError:
-        raise UserError("帳號已被使用") from None
+        raise UserError("這個帳號已被使用，請換一個") from None
     return user_id
 
 
@@ -55,7 +55,7 @@ def login(username, password):
     username, password = _credentials(username, password)
     row = db.get().execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
     if not row or not check_password_hash(row["password"], password):
-        raise UserError("帳號或密碼不正確", 401)
+        raise UserError("帳號或密碼不正確，請再確認一次", 401)
     return row["id"]
 
 

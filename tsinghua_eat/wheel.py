@@ -4,36 +4,41 @@ from dataclasses import dataclass
 
 from . import db
 
-SLICES = 8
-SLICE_ANGLE = 360 / SLICES
+MAX_SLICES = 8
 FULL_TURNS = 5
 
 
 @dataclass(frozen=True)
 class Spin:
     winner: object
-    items: list  # 只有一家符合時為空，不顯示轉盤
+    items: list  # 每格一家，不重複；只有一家可顯示時為空，不顯示轉盤
     rotation: float = 0
 
+    @property
+    def slice_angle(self):
+        return 360 / len(self.items)
 
-def spin(candidates, rng=random):
-    """以相同機率選出一家；沒有候選餐廳時回傳 None。"""
-    if not candidates:
+
+def spin(weighted, rng=random):
+    """從 [(餐廳, 權重), ...] 依權重選出一家；沒有候選餐廳時回傳 None。"""
+    if not weighted:
         return None
-    winner = rng.choice(candidates)
-    if len(candidates) == 1:
-        return Spin(winner, [])
+    winner = rng.choices([r for r, _ in weighted], [w for _, w in weighted])[0]
 
-    others = [r for r in candidates if r.id != winner.id]
-    items = [winner] + rng.sample(others, min(len(others), SLICES - 1))
-    while len(items) < SLICES:  # 不足 8 家時重複填入
-        items.append(rng.choice(candidates))
+    # 格數等於家數；同名分店只放一格，中選的優先
+    # 其餘格子也依權重挑選，越符合條件的店越常出現在轉盤上
+    shuffled = sorted(weighted, key=lambda pair: rng.random() ** (1 / pair[1]))
+    others = {r.name: r for r, _ in reversed(shuffled) if r.name != winner.name}
+    if not others:
+        return Spin(winner, [])
+    items = [winner, *others.values()][:MAX_SLICES]
     rng.shuffle(items)
 
-    index = next(i for i, r in enumerate(items) if r.id == winner.id)
+    index = items.index(winner)
+    slice_angle = 360 / len(items)
     # 指針停在該格內的隨機位置，略為避開邊線
-    offset = (rng.random() - 0.5) * (SLICE_ANGLE - 1)
-    rotation = 360 * FULL_TURNS - (index + 0.5) * SLICE_ANGLE + offset
+    offset = (rng.random() - 0.5) * (slice_angle - 1)
+    rotation = 360 * FULL_TURNS - (index + 0.5) * slice_angle + offset
     return Spin(winner, items, round(rotation, 2))
 
 

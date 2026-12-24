@@ -3,15 +3,23 @@ from urllib.parse import quote
 
 from flask import url_for
 from htpy import (
-    a, article, aside, b, body, br, button, dialog, div, em, footer, form, fragment, h1, h2, h3, head,
-    header, html, input, label, link, main, meta, nav, option, output, p, script, section, select, small,
-    span, strong, textarea, title,
+    a, article, aside, b, body, button, dialog, div, fieldset, footer, form, fragment, h1, h2, h3, head,
+    header, html, input, label, legend, li, link, main, meta, nav, ol, option, output, p, path, script,
+    section, select, small, span, strong, svg, textarea, title,
 )
 
-from . import catalog, members, wheel
+from . import catalog, members, places
 
 MODAL = {"hx-target": "#modalBody", "hx-swap": "innerHTML"}
 SILENT = {"hx-swap": "none"}  # 只觸發事件或提示，不替換內容
+SUBMIT = {"hx-disabled-elt": "find button"}  # 送出期間停用按鈕，避免重複送出
+
+# 主選單圖示（24×24 線條）
+ICONS = {
+    "home": "M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01",
+    "restaurants": "M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2",
+    "groups": "M6 3h12v18l-6-4.5L6 21z",
+}
 
 
 # ---- 共用 ----
@@ -21,30 +29,25 @@ def page(tab, filters, user, content, message=None):
     return html(lang="zh-Hant")[
         head[
             meta(charset="utf-8"),
-            meta(name="viewport", content="width=device-width,initial-scale=1"),
-            meta(name="theme-color", content="#163d31"),
-            title["清華吃 T.H.E."],
+            meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
+            meta(name="theme-color", content="#fdeff0"),
+            title["清華吃：欸，等一下要吃什麼？"],
             link(rel="stylesheet", href=url_for("static", filename="style.css")),
             script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
             script(src=url_for("static", filename="app.js"), defer=True),
         ],
-        body[
+        body(class_=f"page-{tab}")[
+            a(".skip-link", href="#main")["跳到主要內容"],
             header[
-                div(".wrap.nav")[
-                    a(".brand", href=url_for("main.home") + filters.query())[
-                        span(".logo")["食"],
-                        div[
-                            strong["清華吃 ", small["T.H.E."]],
-                            div(".subtitle")["Tsing Hua Eat · 今天吃什麼？"],
-                        ],
-                    ],
+                div(".wrap.bar")[
+                    a(".brand", href=url_for("main.home") + filters.query(), translate="no")["清華吃"],
                     nav_links(tab, filters),
                     account(user),
                 ]
             ],
-            main(".wrap")[content],
-            footer["清華吃 Tsing Hua Eat · Student project prototype · Made for exploration"],
-            dialog("#modal")[
+            main("#main")[content],
+            footer["清華吃 Tsing Hua Eat，清大學生課程專案"],
+            dialog("#modal", aria_label="詳細內容")[
                 form(method="dialog")[button(".close", aria_label="關閉")["✕"]],
                 div("#modalBody"),
             ],
@@ -54,14 +57,14 @@ def page(tab, filters, user, content, message=None):
 
 
 def nav_links(tab, filters):
-    tabs = (("home", "首頁（篩選器）"), ("restaurants", "餐廳列表"), ("groups", "自訂群組"))
-    return nav("#nav.nav-links")[
+    """寬螢幕顯示在頂欄，手機固定在畫面底部。"""
+    tabs = (("home", "抽一家"), ("restaurants", "餐廳列表"), ("groups", "我的群組"))
+    return nav("#nav.main-nav", aria_label="主選單")[
         (
             a(
-                class_=["nav-btn", {"active": name == tab}],
                 href=url_for(f"main.{name}") + filters.query(),
                 aria_current="page" if name == tab else None,
-            )[text]
+            )[svg(viewBox="0 0 24 24", aria_hidden="true")[path(d=ICONS[name])], text]
             for name, text in tabs
         )
     ]
@@ -70,136 +73,225 @@ def nav_links(tab, filters):
 def account(user):
     if user:
         return div("#account")[
-            span(".muted")[f"嗨，{user['username']} "],
-            button(".authbtn", hx_post=url_for("main.logout"), **SILENT)["登出"],
+            span(".username", translate="no")[user["username"]],
+            button(".quiet", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
         ]
-    return div("#account")[login_button("登入", ".authbtn"), login_button("註冊", ".authbtn", "register")]
+    return div("#account")[login_button("登入", ".quiet"), login_button("註冊", ".quiet", "register")]
 
 
 def login_button(text, selector, mode="login"):
     return button(selector, MODAL, type="button", hx_get=url_for("main.auth_form", mode=mode))[text]
 
 
-def section_head(eyebrow, heading, action):
-    return div(".section-head")[div[span(".eyebrow")[eyebrow], h2[heading]], action]
-
-
 def options(choices, selected):
     return (option(value=str(value), selected=value == selected)[text] for value, text in choices.items())
 
 
-def hidden_inputs(pairs):
-    return (input(type="hidden", name=name, value=str(value)) for name, value in pairs)
+def form_error():
+    return p(".form-error", role="alert", data_error=True, hidden=True)
 
 
-def restaurant_tags(r):
-    return div(".tags")[(span(".tag")[t] for t in (r.area_group, r.category, r.price_label, r.rating_label))]
+def hidden_inputs(filters, names):
+    return (input(type="hidden", name=k, value=str(v)) for k, v in filters.pairs() if k in names)
+
+
+def price(r):
+    return span(class_=["price", {"unknown": not r.has_price}])[r.price_label]
+
+
+def place(r):
+    return f"{r.area_group}，{r.category}"
+
+
+def shop_icon(r):
+    return span(".shop-icon", aria_hidden="true")[r.icon]
+
+
+def pick_button(text, selector=".pick", **attributes):
+    return button(
+        selector, MODAL, type="button", hx_post=url_for("main.pick"), hx_include="#filters",
+        hx_disabled_elt="this", **attributes,
+    )[text]
 
 
 # ---- 首頁 ----
 
 
-def home_page(filters, groups):
+def home_page(filters, groups, known, drawable, exact, top):
     return fragment[
-        section(".hero")[
-            div[
-                span(".eyebrow")["NTHU FOOD DISCOVERY"],
-                h1["今天，吃點", br, em["喜歡的。"]],
-                p["預算、口味、心情都交給你決定。", br, "剩下的，讓清華吃幫你選。"],
-                a(".primary", href=url_for("main.restaurants") + filters.query())["瀏覽餐廳列表 →"],
-            ],
-            div(".hero-art", aria_hidden="true")[span["🍜"], span["🍱"], span["🥗"]],
+        section(".picker")[
+            div(".wrap.picker-grid")[
+                div(".pitch")[
+                    h1["欸，", span["等一下要吃什麼？"]],
+                    p["設好條件，", span["讓轉盤替你決定。"]],
+                    pick_actions(filters, drawable, exact),
+                ],
+                form(
+                    "#filters.conditions",
+                    action=url_for("main.restaurants"),
+                    # 條件一變更就同步到網址、導覽列與按鈕上的家數
+                    hx_get=url_for("main.home"),
+                    hx_trigger="change",
+                    hx_target="#nav",
+                    hx_select="#nav",
+                    hx_select_oob="#pickActions",
+                    hx_swap="outerHTML",
+                    hx_replace_url="true",
+                    hx_disinherit="*",
+                )[
+                    hidden_inputs(filters, ("applied", "search", "sort", "page_size")),
+                    div(".panel-head")[h2["條件"], a(".link", href=url_for("main.home"), data_clear=True)["清除條件"]],
+                    filter_fields(filters, groups, known),
+                ],
+            ]
         ],
-        section(".filter-section")[aside(".panel.filters")[filter_form(filters, groups)]],
+        div(".wrap")[leaderboard(top)],
     ]
 
 
-def filter_form(filters, groups):
+def no_match(filters):
+    if filters.open_now:
+        return "現在沒有符合條件又在營業的餐廳。放寬條件，或取消「只看現在營業中的店」試試。"
+    return "沒有餐廳符合這些條件。提高預算、少選幾項條件，或換個關鍵字試試。"
+
+
+def pick_actions(filters, drawable, exact):
+    """drawable 是可能抽中的家數，exact 是完全符合所有條件的家數。"""
+    if not drawable:
+        return div("#pickActions", role="status")[p(".no-match")[no_match(filters)]]
+    return div("#pickActions")[
+        pick_button(f"從 {drawable} 家抽一家"),
+        exact > 0
+        and button(".quiet", type="submit", form="filters")[
+            f"看這 {exact} 家" if exact == drawable else f"看完全符合的 {exact} 家"
+        ],
+        exact != drawable and p(".pick-hint")["符合越多條件的店，", span["越容易抽中。"]],
+    ]
+
+
+def slider(text, name, levels, value):
+    """分級滑桿，選的是可接受的上限；拉到最右邊代表不限。"""
+    labels = [levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限"]
+    return fragment[
+        div(".field-row")[label(for_=name)[text], strong[output(f"#{name}Label")[labels[value]]]],
+        input(
+            f"#{name}", type="range", name=name, value=str(value), min="0", max=str(len(levels) - 1),
+            data_output=f"{name}Label", data_labels="|".join(labels), aria_valuetext=labels[value],
+        ),
+        div(".range-label")[(span[level] for level in levels)],
+    ]
+
+
+def filter_fields(filters, groups, known):
+    """首頁與餐廳列表共用的篩選欄位。"""
     includes = {None: "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
-    return form(
-        action=url_for("main.restaurants"),
-        # 條件一變更就同步到網址與導覽列，切換頁面時不會遺失
+    return fragment[
+        div(".fields-main")[
+            label(".switch.open-now")[
+                input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
+            ],
+            # 沒有 name，所以不會進入網址；勾選後才由 app.js 詢問定位權限
+            label(".switch.nearby")[
+                input("#nearby", type="checkbox", autocomplete="off"), "離我越近，越容易抽中"
+            ],
+            div(".field-row")[
+                label(for_="budget")["預算上限"], strong["$", output("#budgetLabel")[str(filters.budget)]]
+            ],
+            input(
+                "#budget", type="range", name="budget", value=str(filters.budget), data_output="budgetLabel",
+                min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
+            ),
+            div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
+            "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, filters.waiting),
+            "lightness" in known and slider("清淡程度", "lightness", catalog.LIGHTNESS, filters.lightness),
+        ],
+        div(".fields-chips")[
+            chips("區域", "area", catalog.AREAS, filters.areas),
+            chips("種類", "category", catalog.CATEGORIES, filters.categories),
+            "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
+        ],
+        div(".fields-group")[
+            label(".field", for_="groupFilter")["只看群組"],
+            select("#groupFilter", name="group")[
+                (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
+            ],
+            label(".switch")[
+                input(type="checkbox", name="exclude", value="1", checked=filters.exclude), "跳過不吃清單裡的餐廳"
+            ],
+        ],
+    ]
+
+
+def chips(text, name, values, selected):
+    return fieldset(class_=f"chips of-{len(values)}")[
+        legend[text, " ", small["可複選"]],
+        (
+            label(".chip")[input(type="checkbox", name=name, value=v, checked=v in selected), v]
+            for v in values
+        ),
+    ]
+
+
+def leaderboard(restaurants):
+    return section(
+        "#leaderboard",
+        # 評價、抽選後更新；抽選時等彈窗關閉，避免提前洩漏結果
         hx_get=url_for("main.home"),
-        hx_trigger="change",
-        hx_target="#nav",
-        hx_select="#nav",
+        hx_trigger="catalog-changed from:body, close from:#modal",
+        hx_select="#leaderboard",
         hx_swap="outerHTML",
-        hx_replace_url="true",
         hx_disinherit="*",
     )[
-        hidden_inputs(filters.pairs(skip=("budget", "area", "category", "group", "exclude", "page"))),
-        h3["篩選條件 ", a(".link", href=url_for("main.home"))["重設"]],
-        label(for_="budget")["最高預算 ", strong["NT$ ", output("#budgetLabel")[str(filters.budget)]]],
-        input(
-            "#budget", type="range", name="budget", value=str(filters.budget), data_output="budgetLabel",
-            min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
-        ),
-        div(".range-label")[span[f"NT$ {catalog.BUDGET_MIN}"], span[f"NT$ {catalog.BUDGET_MAX}"]],
-        check_group("餐廳區域", "area", catalog.AREAS, filters.areas),
-        check_group("餐點種類", "category", catalog.CATEGORIES, filters.categories),
-        label(for_="groupFilter")["自訂群組"],
-        select("#groupFilter", name="group")[
-            (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
-        ],
-        label(".check")[
-            input(type="checkbox", name="exclude", value="1", checked=filters.exclude), " 排除「不吃清單」"
-        ],
-        button(".primary.full", MODAL, type="button", hx_post=url_for("main.pick"), hx_include="closest form")[
-            "🎲 幫我隨機選一家"
-        ],
-        button(".outline.full", type="submit")["📋 查看符合條件的餐廳"],
-        button(".outline.full", MODAL, type="button", hx_get=url_for("main.leaderboard"), hx_params="none")[
-            "🏆 查看前 5 名熱門排行榜"
-        ],
-        div(".hint")["登入後可以儲存個人群組、留下評價。"],
-    ]
-
-
-def check_group(text, name, values, selected):
-    return div(role="group", aria_label=text)[
-        div(".group-label")[text, " ", small(".muted")["（不勾代表不限）"]],
-        div(".check-group")[
-            (
-                label[input(type="checkbox", name=name, value=v, checked=v in selected), f" {v}"]
-                for v in values
-            )
-        ],
+        h2["人氣餐廳"],
+        p(".muted")["依評分和抽中次數排名"],
+        ol(".menu")[(menu_row(r, li, f"抽中 {r.picks} 次") for r in restaurants)]
+        if restaurants
+        else p(".empty")["還沒有排名。抽一家，或替吃過的餐廳評分，就會出現在這裡。"],
     ]
 
 
 # ---- 餐廳列表 ----
 
 
-def restaurants_page(filters, result):
+def restaurants_page(filters, result, groups, known):
     here = url_for("main.restaurants")
-    return section("#explore")[
-        section_head(
-            "EXPLORE", "餐廳列表", a(".outline.small", href=url_for("main.home") + filters.query())["⚙️ 調整篩選條件"]
-        ),
-        form(
-            action=here,
-            hx_get=here,
-            hx_trigger="input changed delay:250ms from:#search, change, submit",
-            hx_target="#results",
-            hx_select="#results",
-            hx_select_oob="#resultCount,#nav",
-            hx_swap="outerHTML",
-            hx_replace_url="true",
-        )[
-            hidden_inputs(filters.pairs(skip=("search", "sort", "page_size", "page"))),
+    count = filters.active_count
+    return form(
+        "#filters.wrap.browse",
+        action=here,
+        hx_get=here,
+        hx_trigger="input changed delay:250ms from:#search, change, submit",
+        hx_target="#results",
+        hx_select="#results",
+        hx_select_oob="#resultCount,#filterCount,#nav",
+        hx_swap="outerHTML",
+        hx_replace_url="true",
+        hx_disinherit="*",
+    )[
+        hidden_inputs(filters, ("applied",)),
+        h1["餐廳列表"],
+        div(".toolbar")[
             input(
                 "#search", type="search", name="search", value=filters.search, aria_label="搜尋餐廳",
-                placeholder="🔍 搜尋店名、區域或關鍵字（如：麥、咖哩、麵）",
+                placeholder="搜尋店名或區域，例如咖哩…", autocomplete="off",
             ),
-            div(".results-head")[
-                strong("#resultCount", role="status")[f"找到 {result.total} 家餐廳"],
-                div(".results-options")[
-                    select(name="page_size", aria_label="每頁筆數")[options(catalog.PAGE_SIZES, filters.page_size)],
-                    select(name="sort", aria_label="排序方式")[options(catalog.SORTS, filters.sort)],
-                ],
+            button(".secondary.filter-toggle", type="button", aria_expanded="false", aria_controls="filterPanel")[
+                "篩選", span("#filterCount.badge", hidden=not count)[str(count)]
             ],
         ],
-        results(filters, result),
+        aside("#filterPanel.conditions")[
+            div(".panel-head")[h2["條件"], a(".link", href=here, data_clear=True)["清除條件"]],
+            filter_fields(filters, groups, known),
+            pick_button("依條件抽一家", ".pick.full"),
+        ],
+        div(".browse-main")[
+            div(".results-head")[
+                strong("#resultCount", role="status")[f"找到 {result.total} 家"],
+                select(name="sort", aria_label="排序方式")[options(catalog.SORTS, filters.sort)],
+                select(name="page_size", aria_label="每頁筆數")[options(catalog.PAGE_SIZES, filters.page_size)],
+            ],
+            results(filters, result),
+        ],
     ]
 
 
@@ -214,26 +306,32 @@ def results(filters, result):
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
-        div(".cards")[(restaurant_card(r) for r in result.items)],
+        div(".menu")[(menu_row(r) for r in result.items)],
         pagination(filters, result)
         if result.total
-        else div(".empty")["沒有符合條件的餐廳，試著調整關鍵字或回到首頁調整條件吧！"],
+        else p(".empty")[no_match(filters)],
     ]
 
 
-def restaurant_card(r):
-    return article(".restaurant")[
-        div(".food-icon", aria_hidden="true")[r.icon],
-        div(".restaurant-content")[
-            h3[r.name],
-            restaurant_tags(r),
-            p[r.description],
-            div(".restaurant-bottom")[b[f"{r.review_count} 則評價"], details_button(r, "查看詳情 →")],
+def menu_row(r, element=article, note=None):
+    """像菜單一樣：左邊店名、右邊價格。整列都可以點開詳情。"""
+    rating = f"{r.rating_label}（{r.review_count} 則）" if r.avg_rating else None
+    return element(".restaurant")[
+        div(".row-main")[
+            h3[details_button(r, r.name, ".row-link")],
+            p[place(r), rating and span(".rating")[rating]],
+            p(".hours")[note or [open_status(r), r.hours]],
         ],
+        price(r),
     ]
 
 
-def details_button(r, text, selector=".outline.small"):
+def open_status(r):
+    text = r.status()
+    return text and span(class_=["status", {"open": text == "營業中"}])[text]
+
+
+def details_button(r, text, selector=".secondary"):
     return button(selector, MODAL, type="button", hx_get=url_for("main.details", restaurant_id=r.id))[text]
 
 
@@ -242,71 +340,74 @@ def pagination(filters, result):
 
     def step(text, number):
         if not 1 <= number <= result.total_pages:
-            return button(".outline.small", disabled=True)[text]
-        return a(".outline.small", href=here + filters.query(page=number))[text]
+            return button(".secondary", type="button", disabled=True)[text]
+        return a(".secondary", href=here + filters.query(page=number))[text]
 
     return nav(".pagination", aria_label="分頁")[
-        step("← 上一頁", result.number - 1),
+        step("上一頁", result.number - 1),
         span(".muted")[f"第 {result.number} / {result.total_pages} 頁"],
-        step("下一頁 →", result.number + 1),
+        step("下一頁", result.number + 1),
     ]
 
 
-# ---- 轉盤與排行榜（彈窗內容） ----
+# ---- 轉盤（彈窗內容） ----
 
 
-def spin_result(spin, filters):
-    winner = spin.winner
-    summary = p(".muted")[f"{winner.category} · {winner.price_label}"]
+def spin_result(spin, filters, position=None):
+    actions = div(".actions")[
+        details_button(spin.winner, "看餐廳詳情", ".primary"),
+        button(".secondary", MODAL, type="button", hx_post=url_for("main.pick") + filters.query())["再抽一次"],
+    ]
     if not spin.items:
         return div(".spin")[
-            span(".eyebrow")["ONLY ONE MATCH"],
-            h2["今天就是它：", em[f"{winner.icon} {winner.name}"]],
-            p(".muted")["目前篩選條件下只有這 1 家餐廳符合，不用轉盤直接吃！"],
-            summary,
-            details_button(winner, "查看餐廳評價", ".primary"),
+            ticket(spin.winner), match_note(spin.winner, filters, position),
+            p(".muted")["符合條件的只有這家店，不用轉了。"], actions,
         ]
     return div(".spin")[
-        button(".outline.small.skip", type="button", data_skip_spin=True)["⏭️ Skip"],
-        div(".spin-title")[
-            div(".while-spinning")[span(".eyebrow")["WHEEL OF FORTUNE"], h2["命運的轉盤..."]],
-            div(".after-spin")[span(".eyebrow")["🎉 TODAY'S PICK 🎉"], h2["今天吃：", em[winner.name]]],
+        div(".stage")[
+            div(".while-spinning")[
+                h2["轉盤轉動中…"], button(".link", type="button", data_skip_spin=True)["直接看結果"]
+            ],
+            div(".after-spin")[ticket(spin.winner)],
         ],
         div(".wheel-frame", aria_hidden="true")[
-            div(".wheel", style=f"--rotation:{spin.rotation}deg")[
+            div(".wheel", style=f"--rotation:{spin.rotation}deg;background:{wheel_colors(len(spin.items))}")[
                 (
-                    span(style=f"--angle:{(i + 0.5) * wheel.SLICE_ANGLE - 90}deg")[
-                        r.name if len(r.name) <= 6 else r.name[:6] + "..."
+                    span(style=f"--angle:{(i + 0.5) * spin.slice_angle - 90}deg")[
+                        r.name if len(r.name) <= 6 else r.name[:6] + "…"
                     ]
                     for i, r in enumerate(spin.items)
                 )
             ]
         ],
-        div(".after-spin")[
-            summary,
-            div(".actions")[
-                details_button(winner, "查看餐廳評價", ".primary"),
-                button(".outline", MODAL, type="button", hx_post=url_for("main.pick") + filters.query())["再抽一次"],
-            ],
-        ],
+        div(".after-spin")[match_note(spin.winner, filters, position), actions],
     ]
 
 
-def leaderboard(restaurants):
+def match_note(r, filters, position):
+    checks = catalog.preferences(r, filters)
+    matched = [name for name, ok in checks.items() if ok]
+    meters = places.distance(r.area, position)
     return fragment[
-        span(".eyebrow")["TOP 5 LEADERBOARD"],
-        h2["🏆 清華吃熱門排行榜"],
-        p(".muted")["根據使用者評分與隨機抽選熱度計算"],
-        div(".ranking")[
-            (
-                div(".rank")[
-                    b[f"#{i}"],
-                    div[h3[f"{r.icon} {r.name}"], span(".muted")[f"{r.rating_label} · 歷史熱度：{r.picks}"]],
-                    details_button(r, "查看"),
-                ]
-                for i, r in enumerate(restaurants, 1)
-            )
-        ],
+        checks and p(".match-note")[f"符合 {len(checks)} 項條件中的 {len(matched)} 項：{'、'.join(matched)}"],
+        meters is not None and p(".match-note")[f"直線距離約 {places.distance_label(meters)}"],
+    ]
+
+
+def wheel_colors(count):
+    """相鄰兩格不同色；格數為奇數時，最後一格用第三種顏色。"""
+    colors = [("var(--slip)", "var(--tint)")[i % 2] for i in range(count)]
+    if count % 2:
+        colors[-1] = "var(--line)"
+    stops = (f"{color} {i * 360 / count:.2f}deg {(i + 1) * 360 / count:.2f}deg" for i, color in enumerate(colors))
+    return f"conic-gradient({','.join(stops)})"
+
+
+def ticket(r):
+    """抽選結果：蓋在點菜單上的紅框章。"""
+    return div(".ticket")[
+        div(".ticket-main")[span["今天吃"], h2[r.name]],
+        div(".ticket-stub")[span[r.area], strong[r.price_label]],
     ]
 
 
@@ -316,15 +417,18 @@ def leaderboard(restaurants):
 def details(r, user, groups, reviews_section, own_review):
     map_url = "https://www.google.com/maps/search/?api=1&query=" + quote(f"{r.name} 國立清華大學")
     return fragment[
-        span(".eyebrow")["RESTAURANT DETAILS"],
-        h2[f"{r.icon} {r.name}"],
-        p[f"{r.description} · {r.area}"],
-        a(".outline.small.map-link", href=map_url, target="_blank", rel="noopener")["📍 在 Google Maps 查看位置"],
-        restaurant_tags(r),
+        div(".details-head")[shop_icon(r), div[h2[r.name], p[place(r)]], price(r)],
+        div(".info")[
+            p[r.area, "，", a(href=map_url, target="_blank", rel="noopener")["在 Google 地圖查看"]],
+            (p[icon == "🕒" and open_status(r), text] for icon, text in r.info),
+            r.types and p[f"餐廳類型：{'、'.join(r.types)}"],
+            r.waiting and p[f"等待時間：{r.waiting}"],
+            r.lightness and p[f"清淡程度：{r.lightness}"],
+        ],
         h3["加入我的群組"],
         group_choices(r, groups) if user else p(".muted")["登入後即可管理群組"],
         reviews_section,
-        review_form(r, own_review) if user else login_button("登入後留下評價", ".outline.full"),
+        review_form(r, own_review) if user else login_button("登入後評分", ".secondary.full"),
     ]
 
 
@@ -352,21 +456,21 @@ def reviews_section(restaurant_id, result, sort):
     def step(text, number):
         enabled = 1 <= number <= result.total_pages
         return button(
-            ".outline.small", type="button", disabled=not enabled, hx_get=f"{here}?sort={sort}&page={number}"
+            ".secondary", type="button", disabled=not enabled, hx_get=f"{here}?sort={sort}&page={number}"
         )[text]
 
     return section("#reviews", hx_target="#reviews", hx_swap="outerHTML")[
         div(".reviews-head")[
-            h3[f"使用者評價 ({result.total})"],
+            h3[f"評價（{result.total}）"],
             select(name="sort", aria_label="評價排序", hx_get=here)[options(members.REVIEW_SORTS, sort)],
         ],
         [review(v, sort, result.number) for v in result.items]
-        or p(".muted")["還沒有人留下評價，來當第一位吧！"],
+        or p(".muted")["還沒有評價。吃過的話，留下第一則吧。"],
         result.total_pages > 1
         and div(".pagination")[
-            step("← 上一頁", result.number - 1),
+            step("上一頁", result.number - 1),
             span(".muted")[f"第 {result.number} / {result.total_pages} 頁"],
-            step("下一頁 →", result.number + 1),
+            step("下一頁", result.number + 1),
         ],
     ]
 
@@ -375,9 +479,9 @@ def review(v, sort, page_number):
     like_url = url_for("main.like", review_id=v["id"], sort=sort, page=page_number)
     return div(".review")[
         div(".review-head")[
-            b[f"{v['username']} · {'★' * v['rating']}{'☆' * (5 - v['rating'])}"],
+            div[b(translate="no")[v["username"]], span(".stars", role="img", aria_label=f"{v['rating']} 顆星")["★" * v["rating"] + "☆" * (5 - v["rating"])]],
             button(
-                class_=["outline", "small", "like", {"liked": v["liked"]}],
+                class_=["secondary", "like", {"liked": v["liked"]}],
                 type="button",
                 aria_pressed="true" if v["liked"] else "false",
                 aria_label=f"按讚，目前 {v['likes']} 個讚",
@@ -391,14 +495,15 @@ def review(v, sort, page_number):
 
 def review_form(r, own):
     rating = str(own["rating"] if own else 5)
-    return form(MODAL, hx_post=url_for("main.save_review", restaurant_id=r.id))[
-        h3["更新我的評價" if own else "留下評價"],
+    return form(MODAL | SUBMIT, hx_post=url_for("main.save_review", restaurant_id=r.id))[
+        h3["我的評價" if own else "留下評價"],
         label(".field", for_="rating")["星等 ", output("#ratingLabel")[rating], " / 5"],
         input("#rating", type="range", name="rating", min="1", max="5", value=rating, data_output="ratingLabel"),
         label(".field", for_="comment")["評論（選填）"],
-        textarea("#comment", name="comment", rows="3", maxlength="500", placeholder="分享你的用餐經驗")[
+        textarea("#comment", name="comment", rows="3", maxlength="500", placeholder="例如：牛肉麵湯頭很濃，中午要排隊…")[
             own["comment"] if own else ""
         ],
+        form_error(),
         button(".primary.full")["更新評價" if own else "送出評價"],
     ]
 
@@ -407,42 +512,39 @@ def review_form(r, own):
 
 
 def groups_page(user, groups):
-    new_button = (
-        button(".outline", MODAL, type="button", hx_get=url_for("main.group_form"))["＋ 建立群組"]
-        if user
-        else login_button("＋ 建立群組", ".outline")
-    )
-    return section(".groups-section")[
-        section_head("PERSONALIZE", "我的餐廳群組", new_button),
+    new_button = button(".primary", MODAL, type="button", hx_get=url_for("main.group_form"))["建立群組"]
+    return div(".wrap")[
+        div(".page-head")[h1["我的群組"], user and new_button],
         div(
-            "#groups.group-list",
+            "#groups",
             hx_get=url_for("main.groups"),
             hx_trigger="catalog-changed from:body",
             hx_select="#groups",
             hx_swap="outerHTML",
             hx_disinherit="*",
-        )[[group_card(g) for g in groups] or p["還沒有群組"] if user else groups_intro()],
+        )[
+            [group_card(g) for g in groups] or p(".empty")["還沒有群組。建立一個，把常吃的餐廳收在一起。"]
+            if user
+            else groups_intro()
+        ],
     ]
 
 
 def groups_intro():
-    return div(".group-card")[
-        h3["建立你的專屬清單"],
-        p["登入後可建立我的最愛、不吃清單，並與篩選器整合。"],
-        login_button("登入開始使用", ".outline"),
+    return div(".empty")[
+        p["登入後可以收藏常吃的餐廳，也能列出不想抽到的店。"],
+        login_button("登入", ".primary"),
     ]
 
 
 def group_card(g):
-    icon, kind = ("🚫", "排除清單") if g.is_exclude else ("💚", "收藏清單")
-    return div(".group-card")[
-        h3[f"{icon} {g.name}"],
-        p[f"{len(g.items)} 家餐廳 · {kind}"],
-        button(".outline.small", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id))["管理餐廳"],
-        " ",
+    kind = "抽選時會跳過" if g.is_exclude else "可以只從這裡抽"
+    return div(".group")[
+        div[h2[g.name], p[f"{len(g.items)} 家，{kind}"]],
+        button(".secondary", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id))["選餐廳"],
         button(
             ".link", type="button", hx_delete=url_for("main.delete_group", group_id=g.id),
-            hx_confirm="確定刪除此群組？", **SILENT,
+            hx_confirm=f"要刪除「{g.name}」嗎？刪除後無法復原。", aria_label=f"刪除{g.name}", **SILENT,
         )["刪除"],
     ]
 
@@ -456,16 +558,17 @@ def manage_group(group, restaurants):
 
 
 def group_form():
-    return form(hx_post=url_for("main.create_group"), **SILENT)[
-        h2["建立自訂群組"],
+    return form(SILENT | SUBMIT, hx_post=url_for("main.create_group"))[
+        h2["建立群組"],
         label(".field", for_="newName")["群組名稱"],
-        input("#newName", type="text", name="name", maxlength="40", required=True, placeholder="例如：下課想吃"),
+        input("#newName", type="text", name="name", maxlength="40", required=True, autocomplete="off", placeholder="例如：下課想吃…"),
         label(".field", for_="newKind")["群組用途"],
         select("#newKind", name="kind")[
-            option(value="include")["收藏清單（可用於篩選）"],
-            option(value="exclude")["排除清單（不參與抽選）"],
+            option(value="include")["收藏：可以只從這裡抽"],
+            option(value="exclude")["不吃：抽選時跳過"],
         ],
-        button(".primary.full")["建立"],
+        form_error(),
+        button(".primary.full")["建立群組"],
     ]
 
 
@@ -474,19 +577,20 @@ def group_form():
 
 def auth_form(mode):
     is_login = mode == "login"
-    return form(hx_post=url_for("main.auth", mode=mode), **SILENT)[
-        h2["歡迎回來" if is_login else "加入清華吃"],
-        p(".muted")["此為原型帳號，請勿使用平常的重要密碼。"],
+    return form(SILENT | SUBMIT, hx_post=url_for("main.auth", mode=mode))[
+        h2["登入" if is_login else "註冊"],
+        p(".muted")["這是課程專案，請不要使用你平常的密碼。"],
         label(".field", for_="username")["帳號"],
-        input("#username", type="text", name="username", autocomplete="username", maxlength="32", required=True),
+        input("#username", type="text", name="username", autocomplete="username", spellcheck="false", autocapitalize="none", maxlength="32", required=True),
         label(".field", for_="password")["密碼"],
         input(
             "#password", type="password", name="password", required=True,
             autocomplete="current-password" if is_login else "new-password",
         ),
+        form_error(),
         button(".primary.full")["登入" if is_login else "註冊"],
         p(".muted")[
             "還沒有帳號？ " if is_login else "已經有帳號？ ",
-            login_button("立即註冊", ".link", "register") if is_login else login_button("前往登入", ".link"),
+            login_button("註冊", ".link", "register") if is_login else login_button("登入", ".link"),
         ],
     ]

@@ -17,7 +17,11 @@ CREATE TABLE IF NOT EXISTS restaurants(
     description TEXT,
     picks INTEGER DEFAULT 0,
     price_min INTEGER,
-    price_max INTEGER
+    price_max INTEGER,
+    open_hours TEXT,
+    waiting TEXT,
+    lightness TEXT,
+    type TEXT
 );
 CREATE TABLE IF NOT EXISTS reviews(
     id INTEGER PRIMARY KEY,
@@ -65,8 +69,10 @@ def close(_error=None):
 def init():
     with get() as c:
         c.executescript(SCHEMA)
-        # 舊版資料庫可能沒有價格區間欄位
+        # 舊版資料庫可能沒有這些欄位
         columns = {row["name"] for row in c.execute("PRAGMA table_info(restaurants)")}
-        for column in ("price_min", "price_max"):
+        added = {"price_min": "INTEGER", "price_max": "INTEGER"}
+        added |= dict.fromkeys(("open_hours", "waiting", "lightness", "type"), "TEXT")
+        for column, kind in added.items():
             if column not in columns:
-                c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} INTEGER")
+                c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
