@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGUAGES = {".py": "Python", ".js": "JavaScript", ".html": "HTML", ".css": "CSS"}
-SKIPPED = {"tests", "data", "vendor", "scripts", "venv", "node_modules"}
+SKIPPED = {"tests", "data", "vendor", "scripts", "venv", "node_modules", "build", "python_modules"}
 
 
 def measure(root=ROOT):

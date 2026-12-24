@@ -2,8 +2,8 @@
 
 | 項目 | 內容 |
 |---|---|
-| 文件日期 | 2026-12-24 |
-| 依據版本 | `improve-rwd` 分支（Flask + htpy + HTMX，點菜單介面） |
+| 文件日期 | 2026-12-25 |
+| 依據版本 | `cloudflare-workers` 分支（Flask + htpy + HTMX，點菜單介面） |
 | 專案性質 | 課程專案原型，尚未正式部署 |
 
 本文件描述**目前程式碼的實際行為**。尚未完成或與預期不符的部分集中在[第 9 節](#9-已知問題)與[第 10 節](#10-尚未實作)。
@@ -32,11 +32,12 @@
 |---|---|
 | 後端 | Python 3.10+、Flask 3.x |
 | 畫面 | htpy，以 Python 函式產生 HTML，文字自動跳脫 |
-| 互動 | HTMX 2（隨專案附上，不依賴外部網路），另有約 90 行 JavaScript |
-| 資料庫 | SQLite（`the.db`，不納入版本控制） |
+| 互動 | HTMX 2（隨專案附上，不依賴外部網路），另有約 125 行 JavaScript |
+| 資料庫 | 本機為 SQLite（`the.db`，不納入版本控制），Cloudflare Workers 為 D1 |
+| 部署 | 可在 Cloudflare Workers（Python）執行同一套 Flask 程式，尚未正式部署 |
 | 登入狀態 | Flask 簽章 cookie session |
 
-篩選、搜尋、排序、分頁、抽選與排行榜**都在 Python 執行**。瀏覽器只負責開關彈窗、顯示提示、更新滑桿數字，以及在使用者同意後取得位置，轉盤動畫則由 CSS 完成。
+篩選、搜尋、排序、分頁、抽選與排行榜**都在 Python 執行**。瀏覽器只負責開關彈窗、顯示提示、更新滑桿數字、把密碼換算成金鑰，以及在使用者同意後取得位置，轉盤動畫則由 CSS 完成。
 
 ```text
 app.py                      啟動入口
@@ -49,9 +50,12 @@ tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
 tsinghua_eat/db.py          資料庫連線與資料表
+tsinghua_eat/d1.py          Cloudflare D1 連線
+cloudflare/                 Workers 入口、設定與鎖定的套件版本
 data/restaurants.csv        餐廳資料
 static/                     style.css、app.js、vendor/htmx.min.js
 scripts/python_share.py     Python 占比檢查
+scripts/build_worker.py     整理 Workers 部署檔案，由 CSV 產生 D1 的 SQL
 tests/                      自動化測試
 ```
 
@@ -166,7 +170,9 @@ tests/                      自動化測試
 
 ### F7 帳號
 
-- 帳號 3–32 字，不可重複；密碼 6–128 字，以雜湊儲存。
+- 帳號 3–32 字，不可重複；密碼 6–128 字，長度由瀏覽器檢查。
+- 密碼不會離開瀏覽器：瀏覽器以 PBKDF2-SHA256（60 萬次，以帳號加鹽）換算成金鑰後送出，伺服器再加隨機鹽以 SHA-256 雜湊儲存。因此登入需要 HTTPS 或 localhost。
+- 改用此方式前註冊的帳號無法登入，需以新帳號重新註冊。
 - 註冊成功後自動登入，並建立「我的最愛」（收藏）與「不吃清單」（排除）兩個群組。
 
 ### F8 自訂群組
@@ -198,7 +204,8 @@ erDiagram
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
 | `group_items` | `group_id`, `restaurant_id` | 複合主鍵；隨群組刪除 |
 
-- 啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳。
+- 本機啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳；D1 則在部署時匯入 `build_worker.py` 產生的 SQL。
+- D1 的每個指令各自提交，沒有跨指令的交易。
 - 舊版資料庫可直接沿用，會自動補上缺少的價格欄位；舊欄位 `price` 與 `demo` 不再使用。
 
 ## 6. 路由規格
@@ -288,7 +295,8 @@ python app.py
 | 3 | 抽選不需登入，也沒有頻率限制 | 排行榜可被灌票 | 限制頻率或改為登入後計入 |
 | 4 | 排行榜沒有最低評價數 | 只有一則 5 星評價也會名列前茅 | 設定門檻 |
 | 5 | git 歷史中仍有舊的 `the.db`，內含測試帳號與密碼雜湊 | 公開的版本庫仍可取得 | 不再使用那些密碼；必要時清除歷史 |
-| 6 | 未設定 `SECRET_KEY` 時使用公開的預設值 | 正式環境的登入狀態可被偽造 | 部署時強制設定 |
+| 6 | 以 `app.py` 執行且未設定 `SECRET_KEY` 時使用公開的預設值 | 只適合本機開發 | Workers 版未設定時會拒絕服務 |
+| 7 | Workers 免費方案每次請求限 10 毫秒運算時間，尚未在正式環境驗證 | 超過時請求可能失敗 | 部署後查看實際用量，必要時改用付費方案 |
 
 ## 10. 尚未實作
 
@@ -300,7 +308,7 @@ python app.py
 - 管理員功能與資料維護機制
 - 濫用防護、隱私政策、資料備份
 - 完整 PWA（manifest、service worker、離線支援）
-- 正式部署設定（HTTPS、強隨機 `SECRET_KEY`、正式資料庫）
+- 正式部署（Workers 的程式與設定已備妥，見 README）
 
 ## 11. 驗收條件
 

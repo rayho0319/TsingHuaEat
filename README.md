@@ -37,9 +37,35 @@ python app.py
 | `tsinghua_eat/places.py` | 建築座標（© OpenStreetMap 貢獻者）與距離計算 |
 | `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |
-| `tsinghua_eat/db.py` | SQLite 連線與資料表 |
+| `tsinghua_eat/db.py` | 資料庫連線與資料表 |
+| `tsinghua_eat/d1.py` | Cloudflare D1 資料庫連線 |
+| `cloudflare/` | Cloudflare Workers 的入口與設定 |
 | `static/` | 樣式、少量 JavaScript、HTMX |
 | `data/restaurants.csv` | 餐廳資料 |
+
+## 部署到 Cloudflare Workers
+
+同一套 Flask 程式也能在 Cloudflare Workers 執行，資料庫改用 D1。需要 [uv](https://docs.astral.sh/uv/) 與 [Node.js](https://nodejs.org)，以下指令都在 `cloudflare` 資料夾執行。
+
+先在本機試跑，不需要帳號：
+
+```powershell
+cd cloudflare
+Set-Content .dev.vars 'SECRET_KEY="local-only"'
+uv run python ../scripts/build_worker.py
+uv run pywrangler d1 execute tsinghua-eat --local --file=build/d1.sql
+uv run pywrangler dev
+```
+
+第一次部署：
+
+1. 登入：`uv run pywrangler login`
+2. 建立資料庫：`uv run pywrangler d1 create tsinghua-eat`，把顯示的 ID 填入 `wrangler.toml` 的 `database_id`
+3. 匯入餐廳：`uv run python ../scripts/build_worker.py`，再執行 `uv run pywrangler d1 execute tsinghua-eat --remote --file=build/d1.sql`
+4. 設定密鑰：`uv run pywrangler secret put SECRET_KEY`，貼上 `python -c "import secrets; print(secrets.token_hex(32))"` 產生的字串
+5. 部署：`uv run pywrangler deploy`
+
+之後修改程式只需重做第 5 步；修改 `data/restaurants.csv` 則重做第 3 步，會保留評價與抽選次數。
 
 ## 開發
 
@@ -49,4 +75,4 @@ python -m pytest
 python scripts/python_share.py
 ```
 
-最後一個指令檢查 Python 占比，低於 50% 會失敗。測試、資料檔與第三方程式不列入計算。GitHub Actions 會在每個 PR 自動執行測試與這項檢查。
+最後一個指令檢查 Python 占比，低於 50% 會失敗。測試、資料檔與第三方程式不列入計算。GitHub Actions 會在每個 PR 自動執行測試與這項檢查。測試會分別以 SQLite 與模擬的 D1 執行。

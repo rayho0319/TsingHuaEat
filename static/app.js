@@ -85,6 +85,31 @@ document.addEventListener('htmx:configRequest', e => {
     e.detail.parameters.longitude = position.longitude.toFixed(4);
 });
 
+// 密碼不會離開瀏覽器：先用 PBKDF2 算出金鑰，只送出金鑰
+const authKeys = new WeakMap();
+
+async function deriveKey(username, password) {
+    const bytes = text => new TextEncoder().encode(text);
+    const secret = await crypto.subtle.importKey('raw', bytes(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: bytes(`tsinghua-eat:${username.trim()}`), iterations: 600000 }, secret, 256);
+    return Array.from(new Uint8Array(bits), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+document.addEventListener('htmx:confirm', async e => {
+    if (!e.target.matches('[data-auth]')) return;
+    e.preventDefault();
+    const fail = value => e.target.dispatchEvent(new CustomEvent('failure', { bubbles: true, detail: { value } }));
+    if (!isSecureContext) return fail('登入需要 HTTPS 網址');
+    const { username, password } = e.target.elements;
+    authKeys.set(e.target, await deriveKey(username.value, password.value));
+    e.detail.issueRequest();
+});
+
+document.addEventListener('htmx:configRequest', e => {
+    if (authKeys.has(e.target)) e.detail.parameters.password = authKeys.get(e.target);
+});
+
 document.addEventListener('click', e => {
     if (e.target.closest('[data-clear]')) sessionStorage.removeItem('nearby');
     if (e.target.closest('[data-skip-spin]')) e.target.closest('.spin').classList.add('done');

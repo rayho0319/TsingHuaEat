@@ -10,5 +10,12 @@ __pycache__/
 # Local database (created on first run)
 *.db
 
+# Cloudflare Workers (generated)
+build/
+python_modules/
+.venv-workers/
+.wrangler/
+.dev.vars
+
 # Test cache
 .pytest_cache/

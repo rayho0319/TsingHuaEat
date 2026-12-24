@@ -1,6 +1,4 @@
-"""SQLite 連線與資料表。"""
-import sqlite3
-
+"""資料庫連線與資料表：本機使用 SQLite，Cloudflare Workers 使用 D1。"""
 from flask import current_app, g
 
 SCHEMA = """
@@ -54,10 +52,17 @@ CREATE TABLE IF NOT EXISTS group_items(
 def get():
     """取得這次請求共用的連線。寫入時請用 `with get() as c:` 以自動提交。"""
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE"])
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys=ON")
+        g.db = (current_app.config["CONNECT"] or _connect_sqlite)()
     return g.db
+
+
+def _connect_sqlite():
+    import sqlite3  # Workers 沒有這個模組，用到時才載入
+
+    connection = sqlite3.connect(current_app.config["DATABASE"])
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys=ON")
+    return connection
 
 
 def close(_error=None):

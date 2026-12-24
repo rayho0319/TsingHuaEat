@@ -19,7 +19,11 @@ class Spin:
         return 360 / len(self.items)
 
 
-def spin(weighted, rng=random):
+# 使用系統亂數：Workers 會保存啟動時的狀態，一般亂數可能每次都從同一個起點開始
+RANDOM = random.SystemRandom()
+
+
+def spin(weighted, rng=RANDOM):
     """從 [(餐廳, 權重), ...] 依權重選出一家；沒有候選餐廳時回傳 None。"""
     if not weighted:
         return None

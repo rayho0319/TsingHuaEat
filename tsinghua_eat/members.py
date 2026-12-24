@@ -1,11 +1,11 @@
 """會員功能：帳號、評價、按讚、自訂群組。"""
-import sqlite3
+import hashlib
+import hmac
+import re
+import secrets
 from dataclasses import dataclass
-from datetime import datetime
 
-from werkzeug.security import check_password_hash, generate_password_hash
-
-from . import db
+from . import db, hours
 
 REVIEWS_PER_PAGE = 10
 REVIEW_SORTS = {"newest": "最新評價", "likes": "最多讚"}
@@ -27,34 +27,43 @@ def find_user(user_id):
     return db.get().execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
 
 
-def _credentials(username, password):
+def _credentials(username, key):
     username = username.strip()
-    if not 3 <= len(username) <= 32 or not 6 <= len(password) <= 128:
-        raise UserError("帳號要 3–32 字，密碼要 6–128 字，請修改後再試")
-    return username, password
+    if not 3 <= len(username) <= 32:
+        raise UserError("帳號要 3–32 字，請修改後再試")
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise UserError("無法處理密碼，請重新整理頁面後再試")
+    return username, key
 
 
-def register(username, password):
-    username, password = _credentials(username, password)
-    try:
-        with db.get() as c:
-            user_id = c.execute(
-                "INSERT INTO users(username, password) VALUES(?, ?)",
-                (username, generate_password_hash(password)),
-            ).lastrowid
-            c.executemany(
-                "INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)",
-                [(user_id, "我的最愛", "include"), (user_id, "不吃清單", "exclude")],
-            )
-    except sqlite3.IntegrityError:
-        raise UserError("這個帳號已被使用，請換一個") from None
-    return user_id
+def _hash(key, salt):
+    """key 是瀏覽器用 PBKDF2 由密碼算出的 256 位元金鑰（見 app.js 的 deriveKey）。
+
+    耗時的運算已在瀏覽器完成，伺服器只需加鹽雜湊，避免資料庫外洩時金鑰可直接用來登入。
+    """
+    return f"{salt}${hashlib.sha256((salt + key).encode()).hexdigest()}"
 
 
-def login(username, password):
-    username, password = _credentials(username, password)
+def register(username, key):
+    username, key = _credentials(username, key)
+    with db.get() as c:
+        added = c.execute(
+            "INSERT INTO users(username, password) VALUES(?, ?) ON CONFLICT(username) DO NOTHING",
+            (username, _hash(key, secrets.token_hex(16))),
+        )
+        if not added.rowcount:
+            raise UserError("這個帳號已被使用，請換一個")
+        c.executemany(
+            "INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)",
+            [(added.lastrowid, "我的最愛", "include"), (added.lastrowid, "不吃清單", "exclude")],
+        )
+    return added.lastrowid
+
+
+def login(username, key):
+    username, key = _credentials(username, key)
     row = db.get().execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-    if not row or not check_password_hash(row["password"], password):
+    if not row or not hmac.compare_digest(row["password"], _hash(key, row["password"].partition("$")[0])):
         raise UserError("帳號或密碼不正確，請再確認一次", 401)
     return row["id"]
 
@@ -98,7 +107,7 @@ def save_review(user_id, restaurant_id, rating, comment):
                VALUES(?, ?, ?, ?, ?)
                ON CONFLICT(user_id, restaurant_id) DO UPDATE SET
                rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at""",
-            (user_id, restaurant_id, rating, comment, datetime.now().strftime("%Y-%m-%d %H:%M")),
+            (user_id, restaurant_id, rating, comment, hours.now().strftime("%Y-%m-%d %H:%M")),
         )
 
 

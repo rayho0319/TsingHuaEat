@@ -34,6 +34,7 @@ def test_csv_is_loaded(app):
     assert {r.category for r in shops} <= set(catalog.CATEGORIES)
 
 
+@pytest.mark.parametrize("app", ["sqlite"], indirect=True)  # D1 改用部署時的 SQL
 def test_sync_updates_prices_but_keeps_ids_and_picks(app, tmp_path):
     path = tmp_path / "new.csv"
     path.write_text(

@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from conftest import HTMX, sign_up
+from conftest import HTMX, key, sign_up
 
 from tsinghua_eat import catalog, db
 
@@ -43,9 +43,11 @@ def test_pick_without_candidates(app, client, member):
 
 def test_register_and_login_errors(app, client, member):
     def post(mode, name, password):
-        return client.post(f"/auth/{mode}", headers=HTMX, data={"username": name, "password": password})
+        return client.post(f"/auth/{mode}", headers=HTMX, data={"username": name, "password": key(password)})
 
     assert post("register", "ab", "secret123").status_code == 400
+    raw = {"username": "newcomer", "password": "secret123"}
+    assert client.post("/auth/register", headers=HTMX, data=raw).status_code == 400  # 不接受未處理的密碼
     assert "已被使用" in toast(post("register", "member", "secret123"))
     assert post("login", "member", "wrong-password").status_code == 401
     assert post("login", "member", "secret123").headers["HX-Refresh"] == "true"

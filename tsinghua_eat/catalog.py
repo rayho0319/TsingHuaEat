@@ -1,7 +1,8 @@
 """餐廳資料：從 CSV 同步、查詢、篩選、排序、分頁、排行榜。"""
 import csv
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
+from functools import cached_property, lru_cache
 from urllib.parse import urlencode
 
 from . import db, hours, places, weights
@@ -59,7 +60,7 @@ class Restaurant:
     lightness: str | None = None
     type: str | None = None
 
-    @property
+    @cached_property
     def types(self):
         """一家店可以有多種類型，例如「早餐、午晚餐」。"""
         return tuple(filter(None, re.split(r"[、,，/\s]+", self.type or "")))
@@ -80,7 +81,7 @@ class Restaurant:
     def rating_label(self):
         return f"★ {self.avg_rating:g}" if self.avg_rating else "尚無評分"
 
-    @property
+    @cached_property
     def area_group(self):
         for keyword, group in (("小吃部", "小吃部"), ("水木", "水木"), ("風雲", "風雲樓")):
             if keyword in self.area:
@@ -94,7 +95,7 @@ class Restaurant:
                 return icon
         return CATEGORY_ICONS.get(self.category, "🍽️")
 
-    @property
+    @cached_property
     def info(self):
         """把描述拆成 (圖示, 文字)，並略過「20:00後休息」這類匯入當下的狀態。"""
         icons = []
@@ -259,38 +260,46 @@ def _check(values):
                 raise ValueError(f"{where}的 {column} 有誤：{value}（可填：{'、'.join(allowed)}）")
 
 
-def sync_from_csv(path):
-    """以「店名＋區域」比對，新增或更新餐廳，保留 ID、評價與抽選次數。"""
+UPDATE = """
+UPDATE restaurants SET category=:category, description=:description,
+       price_min=:price_min, price_max=:price_max, open_hours=:open_hours,
+       waiting=:waiting, lightness=:lightness, type=:type
+WHERE name=:name AND area=:area
+"""
+INSERT = """
+INSERT INTO restaurants(name, area, category, description, price_min, price_max,
+                        open_hours, waiting, lightness, type)
+SELECT :name, :area, :category, :description, :price_min, :price_max,
+       :open_hours, :waiting, :lightness, :type
+WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name=:name AND area=:area)
+"""
+
+
+def read_csv(path):
+    """讀取並檢查 CSV，逐列產生寫入資料庫的數值。"""
     with open(path, encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
+    for row in rows:
+        values = {
+            "name": row["name"].strip(),
+            "area": row["area"].strip(),
+            "category": row["category"].strip(),
+            "description": row["description"].strip(),
+            "price_min": _to_int(row["price_min"]),
+            "price_max": _to_int(row["price_max"]),
+        }
+        for column in ("open_hours", "waiting", "lightness", "type"):
+            values[column] = (row.get(column) or "").strip()
+        _check(values)
+        yield values
+
+
+def sync_from_csv(path):
+    """以「店名＋區域」比對，新增或更新餐廳，保留 ID、評價與抽選次數。"""
     with db.get() as c:
-        for row in rows:
-            values = {
-                "name": row["name"].strip(),
-                "area": row["area"].strip(),
-                "category": row["category"].strip(),
-                "description": row["description"].strip(),
-                "price_min": _to_int(row["price_min"]),
-                "price_max": _to_int(row["price_max"]),
-            }
-            for column in ("open_hours", "waiting", "lightness", "type"):
-                values[column] = (row.get(column) or "").strip()
-            _check(values)
-            updated = c.execute(
-                """UPDATE restaurants SET category=:category, description=:description,
-                   price_min=:price_min, price_max=:price_max, open_hours=:open_hours,
-                   waiting=:waiting, lightness=:lightness, type=:type
-                   WHERE name=:name AND area=:area""",
-                values,
-            ).rowcount
-            if not updated:
-                c.execute(
-                    """INSERT INTO restaurants(name, area, category, description, price_min, price_max,
-                       open_hours, waiting, lightness, type)
-                       VALUES(:name, :area, :category, :description, :price_min, :price_max,
-                       :open_hours, :waiting, :lightness, :type)""",
-                    values,
-                )
+        for values in read_csv(path):
+            c.execute(UPDATE, values)
+            c.execute(INSERT, values)
 
 
 SELECT = """
@@ -299,16 +308,25 @@ SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.
        ROUND(AVG(v.rating), 1) AS avg_rating, COUNT(v.id) AS review_count
 FROM restaurants r LEFT JOIN reviews v ON v.restaurant_id = r.id
 """
+COLUMNS = tuple(column.name for column in fields(Restaurant))
+
+
+@lru_cache(maxsize=512)
+def _restaurant(*values):
+    """資料沒變時沿用同一個物件，不必重新解析描述與類型。"""
+    return Restaurant(**dict(zip(COLUMNS, values)))
+
+
+def _load(rows):
+    return [_restaurant(*(row[column] for column in COLUMNS)) for row in rows]
 
 
 def all_restaurants():
-    rows = db.get().execute(SELECT + "GROUP BY r.id ORDER BY r.id")
-    return [Restaurant(**dict(row)) for row in rows]
+    return _load(db.get().execute(SELECT + "GROUP BY r.id ORDER BY r.id"))
 
 
 def find(restaurant_id):
-    row = db.get().execute(SELECT + "WHERE r.id = ? GROUP BY r.id", (restaurant_id,)).fetchone()
-    return Restaurant(**dict(row)) if row else None
+    return next(iter(_load(db.get().execute(SELECT + "WHERE r.id = ? GROUP BY r.id", (restaurant_id,)))), None)
 
 
 def known_fields(restaurants):

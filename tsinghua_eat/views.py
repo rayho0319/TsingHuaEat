@@ -1,4 +1,5 @@
 """畫面元件：以 htpy 用 Python 產生 HTML，文字會自動跳脫。"""
+from functools import lru_cache, wraps
 from urllib.parse import quote
 
 from flask import url_for
@@ -7,6 +8,7 @@ from htpy import (
     header, html, input, label, legend, li, link, main, meta, nav, ol, option, output, p, path, script,
     section, select, small, span, strong, svg, textarea, title,
 )
+from markupsafe import Markup
 
 from . import catalog, members, places
 
@@ -22,20 +24,36 @@ ICONS = {
 }
 
 
+def cached(component):
+    """保留產生過的 HTML。只用在結果完全由參數決定的元件，減少每次請求的運算時間。"""
+
+    @lru_cache(maxsize=512)
+    @wraps(component)
+    def render(*args):
+        return Markup(str(component(*args)))
+
+    return render
+
+
 # ---- 共用 ----
+
+
+@cached
+def page_head():
+    return head[
+        meta(charset="utf-8"),
+        meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
+        meta(name="theme-color", content="#fdeff0"),
+        title["清華吃：欸，等一下要吃什麼？"],
+        link(rel="stylesheet", href=url_for("static", filename="style.css")),
+        script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
+        script(src=url_for("static", filename="app.js"), defer=True),
+    ]
 
 
 def page(tab, filters, user, content, message=None):
     return html(lang="zh-Hant")[
-        head[
-            meta(charset="utf-8"),
-            meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
-            meta(name="theme-color", content="#fdeff0"),
-            title["清華吃：欸，等一下要吃什麼？"],
-            link(rel="stylesheet", href=url_for("static", filename="style.css")),
-            script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
-            script(src=url_for("static", filename="app.js"), defer=True),
-        ],
+        page_head(),
         body(class_=f"page-{tab}")[
             a(".skip-link", href="#main")["跳到主要內容"],
             header[
@@ -169,6 +187,7 @@ def pick_actions(filters, drawable, exact):
     ]
 
 
+@cached
 def slider(text, name, levels, value):
     """分級滑桿，選的是可接受的上限；拉到最右邊代表不限。"""
     labels = [levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限"]
@@ -222,6 +241,7 @@ def filter_fields(filters, groups, known):
     ]
 
 
+@cached
 def chips(text, name, values, selected):
     return fieldset(class_=f"chips of-{len(values)}")[
         legend[text, " ", small["可複選"]],
@@ -244,7 +264,7 @@ def leaderboard(restaurants):
     )[
         h2["人氣餐廳"],
         p(".muted")["依評分和抽中次數排名"],
-        ol(".menu")[(menu_row(r, li, f"抽中 {r.picks} 次") for r in restaurants)]
+        ol(".menu")[(li(".restaurant")[menu_row(r, f"抽中 {r.picks} 次")] for r in restaurants)]
         if restaurants
         else p(".empty")["還沒有排名。抽一家，或替吃過的餐廳評分，就會出現在這裡。"],
     ]
@@ -306,28 +326,28 @@ def results(filters, result):
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
-        div(".menu")[(menu_row(r) for r in result.items)],
+        div(".menu")[(article(".restaurant")[menu_row(r, r.hours, r.status())] for r in result.items)],
         pagination(filters, result)
         if result.total
         else p(".empty")[no_match(filters)],
     ]
 
 
-def menu_row(r, element=article, note=None):
+@cached
+def menu_row(r, note, status=None):
     """像菜單一樣：左邊店名、右邊價格。整列都可以點開詳情。"""
     rating = f"{r.rating_label}（{r.review_count} 則）" if r.avg_rating else None
-    return element(".restaurant")[
+    return fragment[
         div(".row-main")[
             h3[details_button(r, r.name, ".row-link")],
             p[place(r), rating and span(".rating")[rating]],
-            p(".hours")[note or [open_status(r), r.hours]],
+            p(".hours")[open_status(status), note],
         ],
         price(r),
     ]
 
 
-def open_status(r):
-    text = r.status()
+def open_status(text):
     return text and span(class_=["status", {"open": text == "營業中"}])[text]
 
 
@@ -420,7 +440,7 @@ def details(r, user, groups, reviews_section, own_review):
         div(".details-head")[shop_icon(r), div[h2[r.name], p[place(r)]], price(r)],
         div(".info")[
             p[r.area, "，", a(href=map_url, target="_blank", rel="noopener")["在 Google 地圖查看"]],
-            (p[icon == "🕒" and open_status(r), text] for icon, text in r.info),
+            (p[icon == "🕒" and open_status(r.status()), text] for icon, text in r.info),
             r.types and p[f"餐廳類型：{'、'.join(r.types)}"],
             r.waiting and p[f"等待時間：{r.waiting}"],
             r.lightness and p[f"清淡程度：{r.lightness}"],
@@ -577,14 +597,14 @@ def group_form():
 
 def auth_form(mode):
     is_login = mode == "login"
-    return form(SILENT | SUBMIT, hx_post=url_for("main.auth", mode=mode))[
+    return form(SILENT | SUBMIT, hx_post=url_for("main.auth", mode=mode), data_auth=True)[
         h2["登入" if is_login else "註冊"],
         p(".muted")["這是課程專案，請不要使用你平常的密碼。"],
         label(".field", for_="username")["帳號"],
         input("#username", type="text", name="username", autocomplete="username", spellcheck="false", autocapitalize="none", maxlength="32", required=True),
         label(".field", for_="password")["密碼"],
         input(
-            "#password", type="password", name="password", required=True,
+            "#password", type="password", name="password", required=True, minlength="6", maxlength="128",
             autocomplete="current-password" if is_login else "new-password",
         ),
         form_error(),
