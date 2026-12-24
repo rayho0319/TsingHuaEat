@@ -3,12 +3,12 @@
 | 項目 | 內容 |
 |---|---|
 | 文件日期 | 2026-12-24 |
-| 依據版本 | `refactor-structure` 分支，commit `d859370`（2026-12-24） |
+| 依據版本 | `refactor-python-ui` 分支（Flask + htpy + HTMX 重構版） |
 | 專案性質 | 課程專案原型，尚未正式部署 |
 
 本文件描述**目前程式碼的實際行為**。尚未完成或與預期不符的部分集中在[第 9 節](#9-已知問題)與[第 10 節](#10-尚未實作)。
 
-> `main` 分支目前停在 11/24 的版本，還沒有列表分頁、區域與關鍵字篩選、評價按讚、價格區間等功能。本文件的內容要等 `refactor-structure` 合併後才適用於 `main`。
+> `main` 分支目前停在 11/24 的版本，還沒有列表分頁、區域與關鍵字篩選、評價按讚、價格區間等功能。本文件的內容要等 `refactor-python-ui` 合併後才適用於 `main`。
 
 ## 1. 產品概述
 
@@ -26,38 +26,45 @@
 | 留下或更新評價、對評價按讚 | | ✓ |
 | 建立與管理群組、用群組篩選 | | ✓ |
 
-目前沒有管理員角色，餐廳資料以腳本維護。
+目前沒有管理員角色，餐廳資料由開發者編輯 CSV 維護。
 
 ## 2. 系統架構
 
 | 層 | 技術 |
 |---|---|
-| 前端 | 單頁 HTML、原生 JavaScript 與 CSS，無框架、無建置步驟 |
 | 後端 | Python 3.10+、Flask 3.x |
-| 資料庫 | SQLite（`the.db`） |
+| 畫面 | htpy，以 Python 函式產生 HTML，文字自動跳脫 |
+| 互動 | HTMX 2（隨專案附上，不依賴外部網路），另有約 40 行 JavaScript |
+| 資料庫 | SQLite（`the.db`，不納入版本控制） |
 | 登入狀態 | Flask 簽章 cookie session |
 
-前端載入時一次取得全部餐廳，**篩選、搜尋、排序、分頁都在瀏覽器端完成**，後端不提供查詢參數。
+篩選、搜尋、排序、分頁、抽選與排行榜**都在 Python 執行**。瀏覽器只負責開關彈窗、顯示提示、更新滑桿數字，轉盤動畫則由 CSS 完成。
 
 ```text
-app.py                 路由、驗證、資料庫存取、建表
-import_data.py         匯入 45 筆餐廳資料
-update_prices.py       寫入 32 家餐廳的價格區間
-templates/index.html   頁面結構
-static/app.js          前端邏輯
-static/style.css       樣式
-the.db                 SQLite 資料庫（目前納入版本控制）
+app.py                      啟動入口
+tsinghua_eat/routes.py      路由
+tsinghua_eat/views.py       畫面元件
+tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁、排行榜
+tsinghua_eat/wheel.py       轉盤抽選
+tsinghua_eat/members.py     帳號、評價、按讚、群組
+tsinghua_eat/db.py          資料庫連線與資料表
+data/restaurants.csv        餐廳資料
+static/                     style.css、app.js、vendor/htmx.min.js
+scripts/python_share.py     Python 占比檢查
+tests/                      自動化測試
 ```
+
+**Python 占比**：至少 50%，由 GitHub Actions 在每個 PR 檢查。測試、資料檔與第三方程式不列入計算；重構完成時為 79%。
 
 ## 3. 頁面結構
 
-頂部導覽列固定顯示，用來切換三個分頁；登入、餐廳詳情、轉盤、排行榜等都以同一個彈窗呈現。
+頂部導覽列固定顯示，用來切換三個頁面；登入、餐廳詳情、轉盤、排行榜等都以同一個彈窗呈現。
 
-| 分頁 | 內容 |
+| 頁面與網址 | 內容 |
 |---|---|
-| 首頁（篩選器） | 主視覺、篩選條件、隨機抽選、排行榜入口 |
-| 餐廳列表 | 搜尋框、每頁筆數、排序、餐廳卡片、換頁 |
-| 自訂群組 | 群組卡片、建立、管理、刪除 |
+| 首頁（篩選器）`/` | 主視覺、篩選條件、隨機抽選、排行榜入口 |
+| 餐廳列表 `/restaurants` | 搜尋框、每頁筆數、排序、餐廳卡片、換頁 |
+| 自訂群組 `/groups` | 群組卡片、建立、管理、刪除 |
 
 **響應式斷點**：760px 以下群組改為兩欄並簡化主視覺；470px 以下餐廳卡片與群組改為單欄。
 
@@ -78,6 +85,7 @@ the.db                 SQLite 資料庫（目前納入版本控制）
 - 沒有價格區間的餐廳一律視為符合預算，並顯示「價格待補充」。
 - 區域由 `area` 文字判斷：包含「小吃部」「水木」「風雲」者歸入對應區域，其餘歸入「其他」。
 - 變更任何條件後，列表回到第 1 頁。
+- 篩選狀態存在網址參數中，重新整理、切換頁面或分享連結都會保留。
 - 「重設」會還原所有篩選、搜尋、排序與每頁筆數。
 
 ### F2 餐廳列表
@@ -94,7 +102,8 @@ the.db                 SQLite 資料庫（目前納入版本控制）
 2. 沒有符合的餐廳時，提示「沒有符合條件的餐廳」。
 3. 只有一家符合時，不顯示轉盤，直接顯示結果。
 4. 兩家以上時顯示 8 格轉盤，轉動約 3 秒，可按 Skip 跳過。不足 8 家時會重複填入。
-5. 結果出現時，該餐廳的抽選次數 `picks` 加 1。
+5. 中選餐廳在抽選當下 `picks` 加 1；動畫播放中關閉彈窗也會計入。
+   系統設定為減少動態效果時，直接顯示結果。
 6. 結果畫面可查看餐廳評價，或再抽一次。
 
 ### F4 熱門排行榜
@@ -114,7 +123,7 @@ the.db                 SQLite 資料庫（目前納入版本控制）
 ### F6 評價與按讚
 
 - 星等 1–5 的整數，評論選填，最多 500 字。
-- 每位使用者對每家餐廳只有一則評價，再次送出會覆蓋原內容與時間。
+- 每位使用者對每家餐廳只有一則評價，表單會帶入原本內容，再次送出會覆蓋內容與時間。
 - 平均評分為算術平均，取到小數點後 1 位。
 - 評價可依最新或最多讚排序，每頁 10 則。
 - 每人對每則評價最多一個讚，再按一次取消。目前可以對自己的評價按讚。
@@ -148,39 +157,45 @@ erDiagram
 | 資料表 | 欄位 | 限制 |
 |---|---|---|
 | `users` | `id`, `username`, `password` | `username` 唯一；`password` 為雜湊值 |
-| `restaurants` | `id`, `name`, `category`, `price`, `area`, `description`, `demo`, `picks`, `price_min`, `price_max` | `name` 必填；`picks` 預設 0 |
+| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max` | `name` 必填；`picks` 預設 0 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
 | `group_items` | `group_id`, `restaurant_id` | 複合主鍵；隨群組刪除 |
 
-- `price` 是早期的單一估價，前端已改用 `price_min`／`price_max`，不再顯示它。
-- `demo = 1` 為虛構示範餐廳，前端會隱藏。
-- 建表與補上價格欄位在 `app.py` 啟動時自動執行。
+- 啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳。
+- 舊版資料庫可直接沿用，會自動補上缺少的價格欄位；舊欄位 `price` 與 `demo` 不再使用。
 
-## 6. API 規格
+## 6. 路由規格
 
-請求與回應皆為 JSON。失敗時回傳對應狀態碼與 `{"error": "訊息"}`。
+回應為 HTML。頁面回傳完整 HTML，其餘回傳供 HTMX 使用的片段。舊版的 `/api/*` JSON API 已移除。
 
-| 方法與路徑 | 登入 | 請求內容 | 成功回應 | 錯誤 |
+| 方法與路徑 | 登入 | 參數 | 結果 | 錯誤 |
 |---|:-:|---|---|---|
-| `GET /api/restaurants` | | | 餐廳陣列，含 `avg_rating`、`review_count` | |
-| `GET /api/me` | | | `{username}`，未登入為 `null` | |
-| `POST /api/auth/register` | | `{username, password}` | `{ok, username}` | 400 格式不符或帳號重複 |
-| `POST /api/auth/login` | | `{username, password}` | `{ok, username}` | 400 格式不符；401 帳密錯誤 |
-| `POST /api/auth/logout` | | | `{ok}` | |
-| `GET /api/reviews/<餐廳id>` | | | 評價陣列，含 `likes`、`liked`（0 或 1） | |
-| `POST /api/reviews/<餐廳id>` | ✓ | `{rating, comment}` | `{ok}` | 400、401、404 |
-| `POST /api/reviews/<評價id>/like` | ✓ | | `{liked}`，切換後的狀態 | 401、404 |
-| `GET /api/groups` | | | 群組陣列，含 `items`（餐廳 ID）；未登入為 `[]` | |
-| `POST /api/groups` | ✓ | `{name, kind}`，`kind` 預設 `include` | `{id}` | 400、401 |
-| `DELETE /api/groups/<群組id>` | ✓ | | `{ok}`，群組不存在時為 `false` | 401 |
-| `POST /api/groups/<群組id>/toggle` | ✓ | `{restaurant_id}` | `{added}`，切換後的狀態 | 400、401、404 |
-| `POST /api/pick/<餐廳id>` | | | `{ok}` | 不檢查餐廳是否存在 |
+| `GET /` | | 篩選參數 | 首頁 | |
+| `GET /restaurants` | | 篩選參數 | 餐廳列表頁 | |
+| `GET /groups` | | | 自訂群組頁 | |
+| `POST /pick` | | 篩選參數 | 抽選結果，`picks` 加 1 | 404 無符合餐廳 |
+| `GET /leaderboard` | | | 排行榜 | |
+| `GET /restaurants/<id>` | | | 餐廳詳情 | 404 |
+| `GET /restaurants/<id>/reviews` | | `sort`, `page` | 評價區塊 | 404 |
+| `POST /restaurants/<id>/reviews` | ✓ | `rating`, `comment` | 更新後的餐廳詳情 | 400、401、404 |
+| `POST /reviews/<id>/like` | ✓ | `sort`, `page` | 更新後的評價區塊 | 401、404 |
+| `GET /groups/new` | ✓ | | 建立群組表單 | 401 |
+| `POST /groups` | ✓ | `name`, `kind` | 提示訊息 | 400、401 |
+| `GET /groups/<id>` | ✓ | | 管理群組 | 401、404 |
+| `DELETE /groups/<id>` | ✓ | | 提示訊息 | 401、404 |
+| `POST /groups/<id>/restaurants/<id>` | ✓ | | 切換餐廳是否在群組中 | 401、404 |
+| `GET`、`POST /auth/login`、`/auth/register` | | `username`, `password` | 表單；成功後重新整理頁面 | 400、401 |
+| `POST /auth/logout` | | | 重新整理頁面 | |
+
+- **篩選參數**：`budget`、`area`（可重複）、`category`（可重複）、`group`、`exclude`、`search`、`sort`、`page_size`、`page`。帶有 `applied=1` 而沒有 `exclude`，代表使用者取消了「排除不吃清單」。無效的值會改用預設值。
+- **提示與錯誤**：訊息放在 `HX-Trigger` 標頭的 `toast`，由前端顯示。
+- **跨站防護**：`GET` 以外的請求必須帶有 HTMX 的 `HX-Request` 標頭，否則回傳 400。
 
 ## 7. 餐廳資料
 
-共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），以文字形式寫在 `import_data.py`。
+共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），存放於 `data/restaurants.csv`，欄位為 `name`、`area`、`category`、`price_min`、`price_max`、`description`。啟動時以「店名＋區域」比對，新增或更新餐廳。
 
 | 區域 | 筆數 | | 種類 | 筆數 |
 |---|--:|---|---|--:|
@@ -189,7 +204,7 @@ erDiagram
 | 小吃部 | 9 | | 麵食 | 9 |
 | 其他 | 5 | | 速食 | 5 |
 
-`the.db` 已含 32 家的價格區間（由 `update_prices.py` 寫入），其餘 13 筆待補：7-ELEVEN（2 筆）、全家便利商店（2 筆）、麥當勞、朕在野餐、販冰冰手作甜品、胖達咖啡、Touch Cafe、清華湖漾餐廳、路易莎咖啡、人社院餐廳、第二招待所中餐廳。
+其中 40 筆有價格區間，其餘 5 筆待補：販冰冰手作甜品、Touch Cafe、清華湖漾餐廳、人社院餐廳、第二招待所中餐廳。
 
 營業時間、電話與公休日目前合併存於 `description`，沒有獨立欄位。
 
@@ -202,14 +217,12 @@ pip install -r requirements.txt
 python app.py
 ```
 
-開啟 <http://127.0.0.1:5000>。版本庫中的 `the.db` 已包含餐廳與價格資料，可直接使用。
-
-若要重建資料庫，請依序啟動一次 `app.py`（建立資料表與價格欄位）、執行 `import_data.py`、再執行 `update_prices.py`。重建前請先看[已知問題 2](#9-已知問題)。
+開啟 <http://127.0.0.1:5000>。第一次啟動會自動建立 `the.db` 並載入餐廳資料。更新餐廳或價格時，編輯 `data/restaurants.csv` 後重新啟動即可。
 
 | 環境變數 | 用途 | 預設 |
 |---|---|---|
 | `SECRET_KEY` | session 簽章金鑰 | 開發用固定字串 |
-| `DATABASE` | 資料庫路徑（兩支資料腳本不讀取此設定） | `the.db` |
+| `DATABASE` | 資料庫路徑 | `the.db` |
 | `PORT` | 連接埠 | 5000 |
 | `FLASK_DEBUG` | 設為 `1` 開啟除錯模式 | 關閉 |
 
@@ -217,15 +230,14 @@ python app.py
 
 | # | 問題 | 影響 | 建議 |
 |---|---|---|---|
-| 1 | 13 筆餐廳沒有價格區間；`update_prices.py` 只用店名比對，會跳過各有兩筆的 7-ELEVEN 與全家便利商店 | 這些餐廳不受預算篩選影響，任何預算下都會出現 | 調查並補齊價格，腳本改為同時比對店名與區域 |
-| 2 | 重新執行 `import_data.py` 會清空餐廳表 | 價格區間與抽選次數消失；若餐廳順序有變，既有評價與群組會對應到錯誤的餐廳 | 改為依店名與區域更新，不要整批刪除 |
-| 3 | `style.css` 沒有定義 `--primary` 與 `--border` | 轉盤外框、排行榜邊框及部分強調色不會顯示 | 在 `:root` 補上這兩個變數 |
-| 4 | 全新資料庫只會建立 8 家示範餐廳，而前端會隱藏示範餐廳 | 刪除 `the.db` 後重新啟動，列表是空的 | 初始化時改為匯入真實資料 |
-| 5 | `the.db` 納入版本控制，內含測試帳號與密碼雜湊 | 公開的版本庫會洩漏帳號資料，多人開發也容易衝突 | 移出版本控制，改以腳本產生 |
-| 6 | 描述含匯入當下的狀態，例如「20:00後休息」「11月每周六暫停營業」 | 資訊會過時並誤導使用者 | 清除時效性文字，將營業時間拆成獨立欄位 |
-| 7 | 評價表單固定從 5 星、空白評論開始 | 更新評價時看不到原本內容，容易誤蓋 | 載入使用者既有的評價 |
-| 8 | 抽選次數 API 不需登入，也沒有頻率限制 | 排行榜可被輕易灌票 | 限制頻率或改為登入後計入 |
-| 9 | `README.md` 仍描述早期版本 | 真實餐廳資料、排行榜算法等說明與現況不符 | 依本文件更新 |
+| 1 | 5 筆餐廳沒有價格區間 | 不受預算篩選影響，任何預算下都會出現 | 調查後補進 CSV |
+| 2 | 描述含匯入當下的狀態，例如「20:00後休息」「11月每周六暫停營業」 | 資訊過時，也可能抽到沒有營業的餐廳 | 將營業時間與公休日拆成獨立欄位 |
+| 3 | 抽選不需登入，也沒有頻率限制 | 排行榜可被灌票 | 限制頻率或改為登入後計入 |
+| 4 | 排行榜沒有最低評價數 | 資料少時，沒有評分的餐廳也會上榜 | 設定門檻 |
+| 5 | 手機版頂欄高 110px，抽選按鈕要捲動才看得到，部分按鈕小於 44px | 手機操作不便 | 改用底部導覽列，抽選按鈕移到主視覺 |
+| 6 | 小標題與灰色文字的對比低於 4.5 | 不易閱讀 | 加深文字顏色 |
+| 7 | git 歷史中仍有舊的 `the.db`，內含測試帳號與密碼雜湊 | 公開的版本庫仍可取得 | 不再使用那些密碼；必要時清除歷史 |
+| 8 | 未設定 `SECRET_KEY` 時使用公開的預設值 | 正式環境的登入狀態可被偽造 | 部署時強制設定 |
 
 ## 10. 尚未實作
 
@@ -239,8 +251,6 @@ python app.py
 - 完整 PWA（manifest、service worker、離線支援）
 - 正式部署設定（HTTPS、強隨機 `SECRET_KEY`、正式資料庫）
 
-專案目前也沒有自動化測試。
-
 ## 11. 驗收條件
 
 | 功能 | 條件 |
@@ -252,5 +262,5 @@ python app.py
 | F3 | 完成一次抽選後，中選餐廳的 `picks` 增加 1 |
 | F6 | 同一使用者對同一餐廳送出兩次評價，只保留第二次的內容 |
 | F6 | 對同一則評價按讚兩次，讚數回到原本的值 |
-| F7 | 以已存在的帳號註冊時，回傳 400 與「帳號已被使用」 |
-| F8 | 操作他人的群組時，回傳 404 或 `ok: false`，且資料不變 |
+| F7 | 以已存在的帳號註冊時，回傳 400 並提示「帳號已被使用」 |
+| F8 | 操作他人的群組時，回傳 404，且資料不變 |
