@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from . import catalog, db, hours, saved, weights, wheel
+from .i18n import t
 from .members import UserError
 
 LIFETIME = timedelta(hours=3)
@@ -136,7 +137,7 @@ def join(room, user_id, groups):
             "SELECT COUNT(*) AS n FROM room_members WHERE room_id = ? AND kicked = 0", (room.id,)
         ).fetchone()["n"]
         if count >= MAX_MEMBERS:
-            raise UserError(f"房間已滿（最多 {MAX_MEMBERS} 人）")
+            raise UserError(t("房間已滿（最多 {n} 人）", n=MAX_MEMBERS))
         _add_member(c, room.id, user_id, groups)
         c.execute("DELETE FROM room_invites WHERE room_id = ? AND user_id = ?", (room.id, user_id))
         _changed(c, room.id)

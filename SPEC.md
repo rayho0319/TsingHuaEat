@@ -52,6 +52,8 @@ tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
 tsinghua_eat/ranking.py     人氣餐廳的計分與近期評論數
+tsinghua_eat/i18n.py        介面語言與餐廳資料的英文顯示
+tsinghua_eat/translations.py 英文文字、店名與地點
 tsinghua_eat/saved.py       儲存的篩選條件
 tsinghua_eat/friends.py     好友
 tsinghua_eat/rooms.py       房間：成員、疊加條件、抽選
@@ -273,6 +275,16 @@ tests/                      自動化測試
 - 轉盤只播放一次，之後在房間內顯示上次抽到的餐廳。
 - 其他成員看得到暱稱、各選項人數、預算最低的人與結果，看不到個別的選擇或群組內容。
 
+### F12 中英文切換
+
+- 頂欄最右邊的「中文｜EN」按鈕，目前的語言以紅底反白。按下後反白滑到另一邊，再重新載入同一頁，網址與篩選條件不變。
+- 選擇存在 `lang` cookie，保留一年，不需登入；預設中文。房間裡的每個人各自使用自己的語言。
+- 英文版站名為 T.H.E.，介面、提示、錯誤訊息、隱私權政策與餐廳資料都是英文。表單值與網址參數維持中文，所以連結在兩種語言都能使用。
+- 英文店名多為自行翻譯，詳情與抽選結果會附上中文店名。搜尋同時比對中英文店名與地點。
+- 英文的營業時間與公休由 `open_hours` 產生；寒暑假等特殊時段附上中文公告原文。
+- 使用者輸入的內容（評論、暱稱、群組與條件名稱）不翻譯；註冊時自動建立的「我的最愛」「不吃清單」沒改名時會翻譯。
+- 程式裡寫中文，由 `t()` 翻譯；漏翻時顯示中文，測試會檢查是否有遺漏。
+
 ## 5. 資料模型
 
 ```mermaid
@@ -361,6 +373,7 @@ erDiagram
 | `GET /auth/google` | | | 轉到 Google 登入 | |
 | `GET /auth/google/callback` | | `code`, `state` | 回到原頁；第一次登入轉到取暱稱頁 | 失敗時回首頁並提示 |
 | `GET`、`POST /auth/nickname` | | `username` | 取暱稱頁；成功後建立帳號並回到原頁 | 400、401 |
+| `POST /language` | | `lang` | 記住語言並重新整理 | 400 |
 | `GET /privacy` | | | 隱私權政策，頁尾有連結 | |
 | `POST /auth/logout` | | | 回到首頁 | |
 

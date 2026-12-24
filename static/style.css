@@ -86,9 +86,17 @@ select:hover { background-color: var(--tint); }
 header { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 2px solid var(--red); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
 .brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-size: 22px; font-weight: 900; text-decoration: none; }
-#account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#account { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 #account .quiet { min-height: 44px; padding: 4px 14px; font-size: 15px; }
 .username { min-height: 44px; line-height: 44px; font-weight: 700; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 中文｜EN：紅底滑到目前的語言，中間的直線是第二格的左框 */
+.language { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; height: 34px; padding: 0; border: 1px solid var(--red); background: var(--slip); font-size: 13px; font-weight: 700; line-height: 32px; }
+.language::before { content: ''; position: absolute; inset: 0 50% 0 0; background: var(--red); transition: transform .2s ease; }
+.language::after { content: ''; position: absolute; inset: -6px 0; } /* 觸控範圍加高到 46px */
+.language span { position: relative; padding: 0 7px; color: var(--red); text-align: center; transition: color .2s; }
+.language span + span { border-left: 1px solid var(--red); }
+.language[data-lang=en]::before { transform: translateX(100%); }
+.language[data-lang=zh] span:first-child, .language[data-lang=en] span:last-child { color: #fff; }
 .main-nav { position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); background: var(--slip); border-top: 1px solid var(--line); }
 .main-nav a { display: grid; place-items: center; align-content: center; gap: 2px; height: var(--nav-height); border-top: 3px solid transparent; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1.3; text-decoration: none; }
 .main-nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -118,6 +126,7 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .filter-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .filter-actions .secondary { min-height: 44px; padding: 4px 12px; font-size: 15px; }
 #leaderboard { margin: 40px 0 48px; }
+.original-name { color: var(--muted); font-size: 14px; }
 
 /* ---- 條件：一格一格的點菜單 ---- */
 .field-row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px 0; font-weight: 700; font-size: 15px; }
@@ -382,4 +391,17 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
 
 @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after, ::backdrop { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }
+}
+
+/* ---- 英文版：字數較多，標題縮小、按鈕與選項可以換行 ---- */
+:lang(en) .pitch h1 { font-size: clamp(26px, 8vw, 50px); letter-spacing: 0; }
+:lang(en) :is(.primary, .secondary, .quiet, .pick) { white-space: normal; text-align: center; line-height: 1.3; }
+:lang(en) .chip { white-space: normal; }
+@media (max-width: 639px) {
+    :lang(en) .chips.of-4 { grid-template-columns: repeat(2, 1fr); }
+    :lang(en) .chips.of-4 .chip:nth-of-type(odd) { border-left: 0; }
+    :lang(en) .chips.of-4 .chip { justify-content: flex-start; padding-left: 12px; }
+}
+@media (min-width: 1120px) {
+    :lang(en) .pitch h1 { font-size: 40px; }
 }
