@@ -55,7 +55,7 @@ scripts/python_share.py     Python 占比檢查
 tests/                      自動化測試
 ```
 
-**Python 占比**：至少 50%，由 GitHub Actions 在每個 PR 檢查。測試、資料檔與第三方程式不列入計算；重構完成時為 79%，目前為 73%。
+**Python 占比**：至少 50%，由 GitHub Actions 在每個 PR 檢查。測試、資料檔與第三方程式不列入計算；重構完成時為 79%，目前約 71%。
 
 ## 3. 頁面結構
 
