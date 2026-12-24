@@ -190,11 +190,12 @@ def test_session_of_deleted_user_is_ignored(client):
     assert client.post("/groups", headers=HTMX, data={"name": "x"}).status_code == 401
 
 
-def test_leaderboard_lists_only_restaurants_with_activity(client):
-    assert "還沒有排名" in client.get("/").text
+def test_leaderboard_lists_only_reviewed_restaurants(client, member):
     client.post("/pick", headers=HTMX)
+    assert "還沒有排名" in client.get("/").text  # 抽中次數不影響排名
+    member.post("/restaurants/1/reviews", headers=HTMX, data={"rating": 5})
     page = client.get("/").text
-    assert "還沒有排名" not in page and page.count("抽中 1 次") == 1
+    assert "還沒有排名" not in page and page.count("73 分，近 15 天 1 則評論") == 1
 
 
 def test_filter_count_badge(client):

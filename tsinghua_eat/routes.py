@@ -7,7 +7,7 @@ from flask import (
     Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
 )
 
-from . import catalog, friends, google, members, places, saved, views, wheel
+from . import catalog, friends, google, members, places, ranking, saved, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -81,7 +81,7 @@ def home():
         groups,
         catalog.known_fields(shops),
         catalog.count_matches(shops, filters, groups),
-        top=catalog.leaderboard(shops),
+        top=ranking.leaderboard(shops, ranking.activity()),
     )
     return render_page("home", content, filters)
 
@@ -179,8 +179,13 @@ def reviews(restaurant_id):
 @login_required
 def save_review(restaurant_id):
     get_restaurant(restaurant_id)
-    members.save_review(user_id(), restaurant_id, request.form.get("rating"), request.form.get("comment", ""))
-    return notify(details_content(restaurant_id), toast="評價已儲存", **CATALOG_CHANGED)
+    counted = members.save_review(
+        user_id(), restaurant_id, request.form.get("rating"), request.form.get("comment", "")
+    )
+    message = "評價已儲存"
+    if not counted:
+        message += f"，近 {ranking.RECENT_DAYS} 天已計入 {ranking.PERSON_LIMIT} 次，這次不計入近期評論數"
+    return notify(details_content(restaurant_id), toast=message, **CATALOG_CHANGED)
 
 
 @bp.post("/reviews/<int:review_id>/like")

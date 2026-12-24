@@ -1,7 +1,7 @@
 """會員功能：帳號、評價、按讚、自訂群組。"""
 from dataclasses import dataclass
 
-from . import db, hours
+from . import db, hours, ranking
 
 REVIEWS_PER_PAGE = 10
 REVIEW_SORTS = {"newest": "最新評價", "likes": "最多讚"}
@@ -99,21 +99,28 @@ def own_review(restaurant_id, user_id):
 
 
 def save_review(user_id, restaurant_id, rating, comment):
+    """新增或更新評價，回傳是否計入近期評論數。內容沒有改變時不能送出。"""
     try:
         rating = int(rating)
     except (TypeError, ValueError):
         rating = 0
-    comment = comment.strip()
+    comment = "\n".join(comment.strip().splitlines())  # 統一換行，才能比較是否改變
     if not 1 <= rating <= 5 or len(comment) > 500:
         raise UserError("評分須為 1–5，評論不得超過 500 字")
+    moment = hours.now()
     with db.get() as c:
-        c.execute(
+        saved = c.execute(
             """INSERT INTO reviews(user_id, restaurant_id, rating, comment, created_at)
                VALUES(?, ?, ?, ?, ?)
                ON CONFLICT(user_id, restaurant_id) DO UPDATE SET
-               rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at""",
-            (user_id, restaurant_id, rating, comment, hours.now().strftime("%Y-%m-%d %H:%M")),
-        )
+               rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at
+               WHERE reviews.rating <> excluded.rating
+                  OR REPLACE(COALESCE(reviews.comment, ''), char(13), '') <> excluded.comment""",
+            (user_id, restaurant_id, rating, comment, moment.strftime(ranking.TIME)),
+        ).rowcount
+        if not saved:
+            raise UserError("評分和評論都沒有改變，修改後才能更新")
+        return ranking.record(c, user_id, restaurant_id, moment)
 
 
 def toggle_like(user_id, review_id):

@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS reviews(
     created_at TEXT,
     UNIQUE(user_id, restaurant_id)
 );
+CREATE TABLE IF NOT EXISTS review_events(  -- 計入近期評論數的評論，規則見 ranking.py
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS review_likes(
     review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -87,7 +93,18 @@ CREATE TABLE IF NOT EXISTS room_invites(
     PRIMARY KEY(room_id, user_id)
 );
 """
-INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);\n"
+INDEXES = """
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);
+CREATE INDEX IF NOT EXISTS review_events_shop ON review_events(restaurant_id, created_at);
+"""
+# 新增 review_events 之前就有的評價，各補一次紀錄；可以重複執行
+BACKFILL = """
+INSERT INTO review_events(user_id, restaurant_id, created_at)
+SELECT user_id, restaurant_id, created_at FROM reviews v
+WHERE created_at IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM review_events e WHERE e.user_id = v.user_id AND e.restaurant_id = v.restaurant_id
+);
+"""
 
 
 def get():
@@ -124,4 +141,4 @@ def init():
                 c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
         if "google_id" not in {row["name"] for row in c.execute("PRAGMA table_info(users)")}:
             c.execute("ALTER TABLE users ADD COLUMN google_id TEXT")
-        c.executescript(INDEXES)
+        c.executescript(INDEXES + BACKFILL)

@@ -13,7 +13,7 @@ import build_worker  # noqa: E402
 from tsinghua_eat import create_app, d1, db  # noqa: E402
 
 HTMX = {"HX-Request": "true"}
-SEED = db.SCHEMA + db.INDEXES + build_worker.seed_sql(build_worker.ROOT / "data" / "restaurants.csv")
+SEED = db.SCHEMA + db.INDEXES + db.BACKFILL + build_worker.seed_sql(build_worker.ROOT / "data" / "restaurants.csv")
 
 
 @pytest.fixture(params=["sqlite", "d1"])

@@ -12,7 +12,7 @@ from htpy import (
 )
 from markupsafe import Markup
 
-from . import catalog, members, places
+from . import catalog, members, places, ranking
 
 CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
 
@@ -331,22 +331,26 @@ def chips(text, name, values, selected):
     ]
 
 
-def leaderboard(restaurants):
+def leaderboard(ranked):
     return section(
         "#leaderboard",
-        # 評價、抽選後更新；抽選時等彈窗關閉，避免提前洩漏結果
+        # 評價後更新
         hx_get=url_for("main.home"),
-        hx_trigger="catalog-changed from:body, close from:#modal",
+        hx_trigger="catalog-changed from:body",
         hx_select="#leaderboard",
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
         h2["人氣餐廳"],
-        p(".muted")["依評分和抽中次數排名"],
-        ol(".menu")[(li(".restaurant")[menu_row(r, f"抽中 {r.picks} 次")] for r in restaurants)]
-        if restaurants
-        else p(".empty")["還沒有排名。抽一家，或替吃過的餐廳評分，就會出現在這裡。"],
+        p(".muted")[f"依評分和近 {ranking.RECENT_DAYS} 天的評論數排名"],
+        ol(".menu")[(li(".restaurant")[menu_row(x.restaurant, ranking_note(x))] for x in ranked)]
+        if ranked
+        else p(".empty")["還沒有排名。替吃過的餐廳評分，就會出現在這裡。"],
     ]
+
+
+def ranking_note(x):
+    return f"{x.score:.0f} 分，近 {ranking.RECENT_DAYS} 天 {x.recent} 則評論"
 
 
 # ---- 餐廳列表 ----
@@ -625,7 +629,8 @@ def review(v, sort, page_number):
 
 def review_form(r, own):
     rating = str(own["rating"] if own else 5)
-    return form(MODAL | SUBMIT, hx_post=url_for("main.save_review", restaurant_id=r.id))[
+    # 更新時，內容有改變才能送出（app.js 控制按鈕，伺服器也會檢查）
+    return form(MODAL | SUBMIT, hx_post=url_for("main.save_review", restaurant_id=r.id), data_needs_change=bool(own))[
         h3["我的評價" if own else "留下評價"],
         label(".field", for_="rating")["星等 ", output("#ratingLabel")[rating], " / 5"],
         input("#rating", type="range", name="rating", min="1", max="5", value=rating, data_output="ratingLabel"),
@@ -634,7 +639,8 @@ def review_form(r, own):
             own["comment"] if own else ""
         ],
         form_error(),
-        button(".primary.full")["更新評價" if own else "送出評價"],
+        own and p(".muted")["改變評分或評論後才能更新。"],
+        button(".primary.full", disabled=bool(own))["更新評價" if own else "送出評價"],
     ]
 
 
@@ -937,6 +943,7 @@ PRIVACY = (
     ("我們會儲存的資料", (
         "Google 帳號識別碼：Google 提供的一串代號，只用來確認是同一個人登入。",
         "你取的暱稱，以及你留下的評分、評論、評價時間和按讚。",
+        "你每次送出或更新評價的時間，用來計算人氣排名和防止洗評論。",
         "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。",
         "你的好友名單與好友邀請。",
         "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 3 小時，過期後會在有人創建新房間時刪除。",
