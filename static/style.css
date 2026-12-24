@@ -214,6 +214,8 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 :checked ~ .votes { background: var(--red); border-color: var(--red); color: #fff; }
 .shared-note { padding: 6px 12px 8px; font-size: 14px; }
 .shared-note strong { color: var(--red); }
+#roomFilters .filter-actions { grid-template-columns: 1fr; }
+.merged { padding: 8px 12px; border: 1px solid var(--line); background: var(--slip); font-size: 15px; }
 #roomFilters .panel-head { min-height: 44px; }
 #roomFilters .panel-head small { font-size: 14px; }
 #roomFilters .switch > span:nth-child(2) { flex: 1; }
@@ -261,8 +263,8 @@ dialog::backdrop { background: #2b1214b8; }
 .details-head .price { grid-column: 2; font-size: 24px; }
 .info { margin-top: 16px; padding: 12px 0; border-block: 1px solid var(--line); font-size: 15px; line-height: 1.8; }
 .saved-list { margin: 16px 0 8px; border-top: 2px solid var(--red); }
-.saved-list a { display: block; padding: 12px 6px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-.saved-list a:hover { background: var(--tint); }
+.saved-list :is(a, button) { display: block; width: 100%; padding: 12px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.saved-list :is(a, button):hover { background: var(--tint); }
 .saved-list b { display: block; color: var(--red); font-size: 18px; }
 .saved-list span { color: var(--muted); font-size: 14px; }
 .edit-conditions { margin-top: 18px; }

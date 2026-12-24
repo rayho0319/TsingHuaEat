@@ -14,7 +14,7 @@ from htpy import (
 from markupsafe import Markup
 
 from . import catalog, views
-from .views import MODAL, SILENT
+from .views import EXACT, MODAL, SILENT
 
 # 同一時間只送一個請求：同步遇到其他請求時略過，操作則排隊，避免舊畫面蓋掉新畫面
 POLL_SYNC = {"hx-sync": "#room:drop"}
@@ -26,16 +26,16 @@ ACTION = SILENT | {"hx-sync": "#room:queue all", "hx-include": "#roomPoll"}
 
 def rooms_page(user, joined, invited):
     if user is None:
-        return message_page("一起選", "開一個房間，把連結傳給朋友，合併大家的條件再抽一家。", login=True)
+        return message_page("一起選", "創建一個房間，把連結傳給朋友，合併大家的條件再抽一家。", login=True)
     return div(".wrap.account-page")[
         div(".page-head")[
             h1["一起選"],
             not any(r.host_id == user["id"] for r in joined)
             and button(".primary", type="button", hx_post=url_for("main.open_room"), hx_disabled_elt="this", **SILENT)[
-                "開房間"
+                "創建房間"
             ],
         ],
-        p["開一個房間，把連結傳給朋友，合併大家的條件再抽一家。"],
+        p["創建一個房間，把連結傳給朋友，合併大家的條件再抽一家。"],
         invited and section[h2["收到的邀請"], div(".groups")[(invite_row(r) for r in invited)]],
         section[
             h2["進行中的房間"],
@@ -152,15 +152,14 @@ def leave_button(room, me):
 
 
 def draw_panel(room, me, people, tally, options, last, oob=False, fresh=False):
-    count, host = len(options), room.host_id == me
+    exact, count, host = len(options.exact), len(options.drawable), room.host_id == me
     return section("#roomDraw", hx_swap_oob=oob and "true")[
-        p(".match-counts", role="status")[span["合併後可以抽 ", b[str(count)], " 家"]],
-        host
-        and count > 0
-        and button(
-            ".pick.full", ACTION, type="button", hx_post=url_for("main.draw_room", token=room.token),
-            hx_disabled_elt="this",
-        )[f"從 {count} 家抽一家"],
+        views.match_counts(catalog.Matches(exact, count, [])),
+        merged_note(tally, people),
+        count > 0 and not exact and p[b["沒有店完全符合合併後的所有條件。"]],
+        host and count > 0 and draw_button(room, f"從{'放寬的 ' if not exact else ' '}{count} 家抽一家", ".pick.full"),
+        host and 0 < exact < count and draw_button(room, f"只抽完全符合的 {exact} 家", ".secondary.full", exact=True),
+        exact != count and p(".muted")["放寬候選只要符合一項條件，越多人選的越容易抽中。"],
         not count
         and p(".no-match")[
             "沒有店符合大家的條件。請",
@@ -171,9 +170,37 @@ def draw_panel(room, me, people, tally, options, last, oob=False, fresh=False):
         not host and p[f"大家選好後，由房主 {people[0].username} 抽選。"],
         # 轉盤還在轉時先不顯示，避免提前洩漏結果
         last and p(class_=["last-spin", {"after-spin": fresh}])[
-            "上次抽到 ", views.details_button(last[0].winner, last[0].winner.name, ".link")
+            "上次抽到 ", views.details_button(last.spin.winner, last.spin.winner.name, ".link")
         ],
     ]
+
+
+def draw_button(room, text, selector, exact=False):
+    return button(
+        selector, ACTION | (EXACT if exact else {}), type="button",
+        hx_post=url_for("main.draw_room", token=room.token), hx_disabled_elt="this",
+    )[text]
+
+
+def merged_note(tally, people):
+    """用一行文字說明每項條件取聯集後的內容；沒有人限制的條件不列出。"""
+
+    def chosen(choices, numbers):
+        return "、".join(choice for choice, n in zip(choices, numbers) if n)
+
+    waits = [m.filters.waiting for m in people if m.filters.waits_limited]
+    tastes = [m.filters.lightness for m in people if m.filters.lightness_limited]
+    pools = [m.candidates for m in people if m.candidates is not None]
+    parts = [
+        chosen(catalog.AREAS, tally.areas),
+        chosen(catalog.CATEGORIES, tally.categories),
+        chosen(catalog.TYPES, tally.types),
+        waits and f"等待{views.up_to(catalog.WAITING)[max(waits)]}",
+        tastes and "清淡程度" + "或".join(catalog.LIGHTNESS_CHOICES[i] for i in sorted(set(tastes))),
+        pools and f"候選群組共 {len(frozenset().union(*pools))} 家",
+    ]
+    text = "｜".join(filter(None, parts))
+    return p(".merged")["合併條件：", text or "還沒有人設定"]
 
 
 def member_list(room, me, people, contacts, oob=False):
@@ -223,7 +250,7 @@ def lowest_budget(tally, people, oob=False):
 
 def excluded_note(tally, oob=False):
     return p("#n-excluded.shared-note", hx_swap_oob=oob and "true")[
-        "候選群組裡的店多一票；", f"大家的排除群組共跳過 {tally.excluded} 家。"
+        f"大家的排除群組共跳過 {tally.excluded} 家。"
     ]
 
 
@@ -244,13 +271,20 @@ def counts(tally, people, known, oob=False):
     ]
 
 
-def filter_form(room, me, people, tally, groups, known):
+def filter_form(room, me, people, tally, groups, known, oob=False):
     mine = next(m.filters for m in people if m.id == me)
     return form(
         "#roomFilters.conditions", SILENT | {"hx-sync": "#room:queue all", "hx-include": "#roomPoll"},
         hx_post=url_for("main.room_filters", token=room.token), hx_trigger="change", autocomplete="off",
+        hx_swap_oob=oob and "true",
     )[
         div(".panel-head")[h2["我的條件"], small["數字是選的人數"]],
+        div(".filter-actions")[
+            button(
+                ".secondary", MODAL, type="button", hx_get=url_for("main.room_saved_filters", token=room.token),
+                hx_sync="this",
+            )["套用條件"]
+        ],
         label(".switch.open-now")[
             input(type="checkbox", name="open", value="1", checked=mine.open_now),
             span["只看現在營業中的店", small["有人勾選就生效"]],
@@ -305,17 +339,13 @@ def vote_chips(text, name, choices, mine, numbers):
 
 
 def wheel(room, me, last):
-    spin, won, asked = last
     return views.spin_view(
-        spin,
-        asked > 0 and p(".match-note")[f"大家提出 {asked} 項條件，這家符合其中 {won} 項"],
+        last.spin,
+        last.asked > 0 and p(".match-note")[f"大家提出 {last.asked} 項條件，這家符合其中 {last.votes} 項"],
         div(".actions")[
-            views.details_button(spin.winner, "看餐廳詳情", ".primary"),
-            room.host_id == me
-            and button(
-                ".secondary", ACTION, type="button", hx_post=url_for("main.draw_room", token=room.token),
-                hx_disabled_elt="this",
-            )["再抽一次"],
+            views.details_button(last.spin.winner, "看餐廳詳情", ".primary"),
+            # 再抽一次時維持相同範圍
+            room.host_id == me and draw_button(room, "再抽一次", ".secondary", last.exact),
         ],
     )
 
@@ -336,6 +366,24 @@ def qr_code(room):
         h2["掃描加入房間"],
         div(role="img", aria_label="房間連結的 QR Code")[qr_svg(url_for("main.room", token=room.token, _external=True))],
         p(".muted")[until(room)],
+    ]
+
+
+def apply_menu(room, saved_filters, groups):
+    return fragment[
+        h2["套用條件"],
+        p(".muted")["會取代你在這個房間裡的選擇，不影響其他人。"],
+        div(".saved-list")[
+            (
+                button(
+                    ACTION, type="button", hx_disabled_elt="this",
+                    hx_post=url_for("main.apply_saved_filter", token=room.token, saved_id=s.id),
+                )[b[s.name], span[views.describe(s.filters, groups)]]
+                for s in saved_filters
+            )
+        ]
+        if saved_filters
+        else p(".empty")["還沒有儲存的條件。可以先到「抽一家」或「餐廳列表」設好條件，再按「儲存條件」。"],
     ]
 
 
