@@ -211,6 +211,18 @@ def test_pick_button_counts_partial_matches(client):
     assert "符合 2 項條件中的 1 項" in page
 
 
+def test_pick_only_exact_matches(client):
+    query = "?applied=1&budget=300&area=水木&category=麵食"
+    page = client.get("/" + query).text
+    assert "只抽完全符合的 4 家" in page and "看這 4 家" in page
+    assert "只抽完全符合" not in client.get("/").text  # 沒有設定偏好時，每家都完全符合
+    for _ in range(5):
+        result = client.post("/pick" + query, headers=HTMX, data={"exact": "1"}).text
+        assert result.count("--angle") == 4 and "符合 2 項條件中的 2 項" in result
+        assert "hx-vals" in result  # 再抽一次時維持相同範圍
+    assert "hx-vals" not in client.post("/pick" + query, headers=HTMX).text
+
+
 def test_new_conditions_appear_once_data_exists(client, app):
     with app.app_context(), db.get() as c:
         c.execute("UPDATE restaurants SET waiting=NULL, lightness=NULL, type=NULL")

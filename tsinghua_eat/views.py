@@ -18,6 +18,7 @@ CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
 
 MODAL = {"hx-target": "#modalBody", "hx-swap": "innerHTML"}
 SILENT = {"hx-swap": "none"}  # 只觸發事件或提示，不替換內容
+EXACT = {"hx-vals": '{"exact": "1"}'}  # 只抽完全符合條件的店
 SUBMIT = {"hx-disabled-elt": "find button"}  # 送出期間停用按鈕，避免重複送出
 
 # 主選單圖示（24×24 線條）
@@ -184,8 +185,9 @@ def pick_actions(filters, drawable, exact):
     return div("#pickActions")[
         pick_button(f"從 {drawable} 家抽一家"),
         exact > 0
-        and button(".quiet", type="submit", form="filters")[
-            f"看這 {exact} 家" if exact == drawable else f"看完全符合的 {exact} 家"
+        and div(".exact-actions")[
+            exact < drawable and pick_button(f"只抽完全符合的 {exact} 家", ".quiet", **EXACT),
+            button(".quiet", type="submit", form="filters")[f"看這 {exact} 家"],
         ],
         exact != drawable and p(".pick-hint")["符合越多條件的店，", span["越容易抽中。"]],
     ]
@@ -391,10 +393,13 @@ def pagination(filters, result):
 # ---- 轉盤（彈窗內容） ----
 
 
-def spin_result(spin, filters, position=None):
+def spin_result(spin, filters, position=None, exact=False):
     actions = div(".actions")[
         details_button(spin.winner, "看餐廳詳情", ".primary"),
-        button(".secondary", MODAL, type="button", hx_post=url_for("main.pick") + filters.query())["再抽一次"],
+        button(
+            ".secondary", MODAL | (EXACT if exact else {}), type="button",
+            hx_post=url_for("main.pick") + filters.query(),
+        )["再抽一次"],
     ]
     if not spin.slices:
         return div(".spin")[

@@ -117,11 +117,13 @@ def pick():
     # 位置只從請求內容讀取，不放在網址，也不儲存
     position = places.parse_position(request.form.get("latitude"), request.form.get("longitude"))
     shops = catalog.all_restaurants()
-    spin = wheel.spin(catalog.draw_candidates(shops, filters, members.groups(user_id()), position=position))
+    exact = "exact" in request.values
+    candidates = catalog.draw_candidates(shops, filters, members.groups(user_id()), position=position, exact=exact)
+    spin = wheel.spin(candidates)
     if spin is None:
         raise UserError("沒有符合條件的餐廳，請放寬條件", 404)
     wheel.record_pick(spin.winner.id)
-    return str(views.spin_result(spin, filters, position))
+    return str(views.spin_result(spin, filters, position, exact))
 
 
 # ---- 餐廳詳情與評價 ----

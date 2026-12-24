@@ -100,7 +100,8 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .pitch h1 { width: fit-content; padding: 12px 6px 14px 12px; border: 2px solid var(--red); font-size: clamp(30px, 9.5vw, 60px); line-height: 1.2; letter-spacing: .06em; }
 .pitch span { display: inline-block; } /* 只在逗號後換行 */
 .pitch > p { margin-top: 12px; font-size: 17px; }
-#pickActions { display: flex; flex-wrap: wrap; gap: 10px; min-height: 58px; margin-top: 22px; }
+#pickActions, .exact-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#pickActions { min-height: 58px; margin-top: 22px; }
 .pitch .pick { min-height: 58px; padding: 10px 26px; font-size: 20px; }
 .pitch .quiet { min-height: 58px; }
 .pick-hint { width: 100%; font-size: 15px; }

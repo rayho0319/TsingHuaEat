@@ -388,13 +388,14 @@ def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None)
     return sort_restaurants(matched, filters.sort)
 
 
-def draw_candidates(restaurants, filters, groups=(), moment=None, position=None):
+def draw_candidates(restaurants, filters, groups=(), moment=None, position=None, exact=False):
     """抽選：符合必要條件，且至少符合一項偏好。回傳 [(餐廳, 權重), ...]。
 
+    exact 為真時，只留下符合全部偏好的餐廳。
     position 是使用者同意提供的（緯度, 經度），有提供時離得越近權重越高。
     """
-    weighted = [(r, weights.weight(preferences(r, filters))) for r in available(restaurants, filters, groups, moment)]
-    candidates = [(r, w) for r, w in weighted if w]
+    checked = [(r, preferences(r, filters)) for r in available(restaurants, filters, groups, moment)]
+    candidates = [(r, weights.weight(p)) for r, p in checked if (all if exact else any)(p.values()) or not p]
     if position is None:
         return candidates
     factors = weights.distance_factors([places.distance(r.area, position) for r, _ in candidates])
