@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
 
-from . import db
+from . import db, hours
 
 AREAS = ("小吃部", "水木餐廳", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
@@ -50,6 +50,7 @@ class Restaurant:
     price_max: int | None
     avg_rating: float | None
     review_count: int
+    open_hours: str | None = None
 
     @property
     def has_price(self):
@@ -100,6 +101,9 @@ class Restaurant:
     def hours(self):
         return next((text for icon, text in self.info if icon == "🕒"), "營業時間待補充")
 
+    def status(self, moment=None):
+        return hours.status(self.open_hours, moment or hours.now())
+
     def matches(self, keyword):
         text = " ".join((self.name, self.area_group, self.area, self.description))
         return keyword.lower() in text.lower()
@@ -121,6 +125,7 @@ class Filters:
     categories: tuple = field(default=())
     group: int | None = None
     exclude: bool = True
+    open_now: bool = False
     search: str = ""
     sort: str = "default"
     page_size: int = 12
@@ -138,6 +143,7 @@ class Filters:
             group=_to_int(args.get("group")),
             # 未勾選的 checkbox 不會送出，靠 applied 區分「取消勾選」與「尚未設定」
             exclude="exclude" in args if "applied" in args else True,
+            open_now="open" in args,
             search=args.get("search", "").strip(),
             sort=sort if sort in SORTS else "default",
             page_size=page_size if page_size in PAGE_SIZES else 12,
@@ -153,6 +159,8 @@ class Filters:
             pairs.append(("group", self.group))
         if self.exclude:
             pairs.append(("exclude", "1"))
+        if self.open_now:
+            pairs.append(("open", "1"))
         if self.search:
             pairs.append(("search", self.search))
         pairs += [("sort", self.sort), ("page_size", self.page_size)]
@@ -170,6 +178,7 @@ class Filters:
                 len(self.categories),
                 self.group is not None,
                 not self.exclude,
+                self.open_now,
             )
         )
 
@@ -206,23 +215,25 @@ def sync_from_csv(path):
                 "description": row["description"].strip(),
                 "price_min": _to_int(row["price_min"]),
                 "price_max": _to_int(row["price_max"]),
+                "open_hours": (row.get("open_hours") or "").strip(),
             }
+            hours.parse(values["open_hours"])  # 格式錯誤時，啟動就會指出問題
             updated = c.execute(
                 """UPDATE restaurants SET category=:category, description=:description,
-                   price_min=:price_min, price_max=:price_max
+                   price_min=:price_min, price_max=:price_max, open_hours=:open_hours
                    WHERE name=:name AND area=:area""",
                 values,
             ).rowcount
             if not updated:
                 c.execute(
-                    """INSERT INTO restaurants(name, area, category, description, price_min, price_max)
-                       VALUES(:name, :area, :category, :description, :price_min, :price_max)""",
+                    """INSERT INTO restaurants(name, area, category, description, price_min, price_max, open_hours)
+                       VALUES(:name, :area, :category, :description, :price_min, :price_max, :open_hours)""",
                     values,
                 )
 
 
 SELECT = """
-SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max,
+SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max, r.open_hours,
        ROUND(AVG(v.rating), 1) AS avg_rating, COUNT(v.id) AS review_count
 FROM restaurants r LEFT JOIN reviews v ON v.restaurant_id = r.id
 """
@@ -238,7 +249,8 @@ def find(restaurant_id):
     return Restaurant(**dict(row)) if row else None
 
 
-def apply_filters(restaurants, filters, groups=(), use_search=True):
+def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None):
+    moment = moment or hours.now()
     chosen = next((g for g in groups if g.id == filters.group and not g.is_exclude), None)
     excluded = set()
     if filters.exclude:
@@ -251,6 +263,7 @@ def apply_filters(restaurants, filters, groups=(), use_search=True):
             and (not filters.categories or r.category in filters.categories)
             and (chosen is None or r.id in chosen.items)
             and r.id not in excluded
+            and (not filters.open_now or r.status(moment) == "營業中")
             and (not use_search or r.matches(filters.search))
         )
 

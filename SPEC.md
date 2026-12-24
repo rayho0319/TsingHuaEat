@@ -44,6 +44,7 @@ tsinghua_eat/routes.py      路由
 tsinghua_eat/views.py       畫面元件
 tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁、排行榜
 tsinghua_eat/wheel.py       轉盤抽選
+tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
 tsinghua_eat/db.py          資料庫連線與資料表
 data/restaurants.csv        餐廳資料
@@ -89,11 +90,13 @@ tests/                      自動化測試
 | 餐點種類 | 麵食／飯類／輕食／速食，可複選 | 不限 |
 | 只看群組 | 只顯示所選收藏群組內的餐廳 | 全部餐廳 |
 | 跳過不吃清單 | 排除使用者**所有**排除群組內的餐廳 | 開啟 |
+| 只看現在營業中的店 | 依台灣時間與 `open_hours` 判斷，排除休息中、今日公休與沒有營業時間資料的餐廳 | 關閉 |
 
 - 沒有價格區間的餐廳一律視為符合預算，並顯示「價格未知」。
 - 區域由 `area` 文字判斷：包含「小吃部」「水木」「風雲」者歸入對應區域，其餘歸入「其他」。
 - 變更任何條件後，列表回到第 1 頁。
 - 篩選狀態存在網址參數中，重新整理、切換頁面或分享連結都會保留。
+- 營業狀態在每次篩選與抽選時由伺服器重新判斷，列表與詳情會標示「營業中」「休息中」或「今日公休」。
 - 「清除條件」會還原所有篩選、搜尋、排序與每頁筆數。
 
 ### F2 餐廳列表
@@ -101,7 +104,7 @@ tests/                      自動化測試
 - **搜尋**：不分大小寫，比對店名、區域與描述。
 - **排序**：預設（依 ID）、評分最高、價格最低（依 `price_min`，無價格者排最後）、最常抽中（依抽選次數）。
 - **每頁筆數**：6、12（預設）、24、顯示全部。
-- **每列內容**：店名、價格、區域、種類、平均評分與評價數、營業時間。點擊整列可開啟詳情。詳情頁的圖示依店名關鍵字決定，無符合者依種類決定。
+- **每列內容**：店名、價格、區域、種類、平均評分與評價數、營業狀態與時間。點擊整列可開啟詳情。詳情頁的圖示依店名關鍵字決定，無符合者依種類決定。
 - 無結果時顯示提示文字。
 
 ### F3 隨機抽選（轉盤）
@@ -165,7 +168,7 @@ erDiagram
 | 資料表 | 欄位 | 限制 |
 |---|---|---|
 | `users` | `id`, `username`, `password` | `username` 唯一；`password` 為雜湊值 |
-| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max` | `name` 必填；`picks` 預設 0 |
+| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours` | `name` 必填；`picks` 預設 0 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
@@ -196,13 +199,13 @@ erDiagram
 | `GET`、`POST /auth/login`、`/auth/register` | | `username`, `password` | 表單；成功後重新整理頁面 | 400、401 |
 | `POST /auth/logout` | | | 重新整理頁面 | |
 
-- **篩選參數**：`budget`、`area`（可重複）、`category`（可重複）、`group`、`exclude`、`search`、`sort`、`page_size`、`page`。帶有 `applied=1` 而沒有 `exclude`，代表使用者取消了「排除不吃清單」。無效的值會改用預設值。
+- **篩選參數**：`budget`、`area`（可重複）、`category`（可重複）、`group`、`exclude`、`open`、`search`、`sort`、`page_size`、`page`。帶有 `applied=1` 而沒有 `exclude`，代表使用者取消了「排除不吃清單」。無效的值會改用預設值。
 - **提示與錯誤**：訊息放在 `HX-Trigger` 標頭，成功為 `toast`，失敗為 `failure`。表單的失敗訊息顯示在送出按鈕上方，其餘顯示為提示。
 - **跨站防護**：`GET` 以外的請求必須帶有 HTMX 的 `HX-Request` 標頭，否則回傳 400。
 
 ## 7. 餐廳資料
 
-共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），存放於 `data/restaurants.csv`，欄位為 `name`、`area`、`category`、`price_min`、`price_max`、`description`。啟動時以「店名＋區域」比對，新增或更新餐廳。
+共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），存放於 `data/restaurants.csv`，欄位為 `name`、`area`、`category`、`price_min`、`price_max`、`open_hours`、`description`。啟動時以「店名＋區域」比對，新增或更新餐廳。
 
 | 區域 | 筆數 | | 種類 | 筆數 |
 |---|--:|---|---|--:|
@@ -213,7 +216,14 @@ erDiagram
 
 其中 40 筆有價格區間，其餘 5 筆待補：販冰冰手作甜品、Touch Cafe、清華湖漾餐廳、人社院餐廳、第二招待所中餐廳。
 
-營業時間、電話與公休日合併存於 `description`，以 `|` 分隔，顯示時再拆開，並略過「20:00後休息」這類匯入當下的狀態。
+`open_hours` 用來判斷是否營業，格式為「星期 時段 時段; 星期 時段」，沒列出的星期代表公休。格式錯誤時，網站會在啟動時指出錯誤：
+
+```text
+一二三四五 11:00-14:00 17:00-20:00; 日 12:00-18:00
+每天 0:00-24:00
+```
+
+顯示用的營業時間、電話與公休日仍存於 `description`，以 `|` 分隔，顯示時再拆開，並略過「20:00後休息」這類匯入當下的狀態。
 
 ## 8. 執行與設定
 
@@ -238,7 +248,7 @@ python app.py
 | # | 問題 | 影響 | 建議 |
 |---|---|---|---|
 | 1 | 5 筆餐廳沒有價格區間 | 不受預算篩選影響，任何預算下都會出現 | 調查後補進 CSV |
-| 2 | 營業時間由描述文字拆解而來，沒有獨立欄位；公休資訊仍含「11月每周六」等過時內容 | 無法判斷是否營業，可能抽到沒開的餐廳 | 將營業時間與公休日拆成獨立欄位，並更新內容 |
+| 2 | 營業中的判斷不考慮國定假日、寒暑假與臨時公休；每週公休日依 11 月的公告整理，可能已變動 | 這些日子可能把沒開的店顯示為營業中 | 加入假日行事曆，並定期更新 `open_hours` |
 | 3 | 抽選不需登入，也沒有頻率限制 | 排行榜可被灌票 | 限制頻率或改為登入後計入 |
 | 4 | 排行榜沒有最低評價數 | 只有一則 5 星評價也會名列前茅 | 設定門檻 |
 | 5 | git 歷史中仍有舊的 `the.db`，內含測試帳號與密碼雜湊 | 公開的版本庫仍可取得 | 不再使用那些密碼；必要時清除歷史 |

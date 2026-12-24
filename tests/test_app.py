@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 from conftest import HTMX, sign_up
 
@@ -24,7 +25,7 @@ def test_list_filters_and_paginates(client):
     assert "找到 45 家" in client.get("/restaurants").text
     assert client.get("/restaurants").text.count('class="restaurant"') == 12
     assert "找到 1 家" in client.get("/restaurants?search=麥當勞").text
-    assert "沒有符合的餐廳" in client.get("/restaurants?search=不存在").text
+    assert "沒有餐廳符合這些條件" in client.get("/restaurants?search=不存在").text
 
 
 def test_pick_counts_once_and_ignores_search(app, client):
@@ -127,3 +128,14 @@ def test_pick_button_shows_matching_count(client):
     assert "從 45 家抽一家" in client.get("/").text
     page = client.get("/?applied=1&budget=50&area=風雲樓&category=麵食").text
     assert "沒有餐廳符合這些條件" in page and "hx-post=\"/pick\"" not in page
+
+
+def test_open_now_applies_to_list_and_pick(client, monkeypatch):
+    # 星期日清晨 5 點只有兩家 7-ELEVEN 營業
+    monkeypatch.setattr("tsinghua_eat.hours.now", lambda: datetime(2026, 12, 27, 5))
+    page = client.get("/restaurants?applied=1&open=1").text
+    assert "找到 2 家" in page and "7-ELEVEN" in page and "麥當勞" not in page
+    assert "從 2 家抽一家" in client.get("/?applied=1&open=1").text
+    assert "7-ELEVEN" in client.post("/pick?applied=1&open=1", headers={"HX-Request": "true"}).text
+    assert "現在沒有符合條件又在營業的餐廳" in client.get("/?applied=1&open=1&category=麵食").text
+    assert "找到 45 家" in client.get("/restaurants").text

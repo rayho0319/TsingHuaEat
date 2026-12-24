@@ -9,6 +9,7 @@
     --ink: #2b1214;
     --muted: #7a4b4e;
     --line: #e2a3a6;
+    --open: #17653a;
     --focus: #1769e0;
     --nav-height: 60px;
     --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 3h10L6 10z' fill='%23b5121b'/%3E%3C/svg%3E");
@@ -117,6 +118,7 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .conditions select { border-width: 1px 0; border-color: var(--line); background-position: right 19px center; }
 .conditions select:focus-visible { outline-offset: -3px; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.open-now { border-bottom: 1px solid var(--line); }
 
 /* ---- 菜單列：左店名、右價格，整列可點 ---- */
 .menu { display: grid; grid-template-columns: minmax(0, 1fr); margin: 12px 0 0; padding: 0; border-block: 2px solid var(--red); list-style: none; }
@@ -129,6 +131,8 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .row-link:focus-visible::after { outline: 3px solid var(--focus); outline-offset: -3px; }
 .row-main p { color: var(--muted); font-size: 14px; }
 .row-main .hours { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.status { margin-right: 8px; font-weight: 700; }
+.status.open { color: var(--open); }
 .rating { margin-left: 10px; color: var(--ink); font-weight: 700; white-space: nowrap; }
 .price { color: var(--red); font-size: 19px; font-weight: 800; line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .price.unknown { color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.7; }

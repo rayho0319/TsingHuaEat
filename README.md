@@ -33,6 +33,7 @@ python app.py
 | `tsinghua_eat/views.py` | 畫面元件，以 [htpy](https://htpy.dev) 用 Python 產生 HTML |
 | `tsinghua_eat/catalog.py` | 餐廳資料、篩選、排序、排行榜 |
 | `tsinghua_eat/wheel.py` | 轉盤抽選 |
+| `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |
 | `tsinghua_eat/db.py` | SQLite 連線與資料表 |
 | `static/` | 樣式、少量 JavaScript、HTMX |

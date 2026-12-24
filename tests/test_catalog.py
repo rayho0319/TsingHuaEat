@@ -1,10 +1,11 @@
 import random
 from collections import Counter
+from datetime import datetime
 
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from tsinghua_eat import catalog, db, wheel
+from tsinghua_eat import catalog, db, hours, wheel
 from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
 from tsinghua_eat.members import Group
 
@@ -154,3 +155,39 @@ def test_description_is_split_into_info():
 def test_every_restaurant_has_hours(app):
     with app.app_context():
         assert all(r.hours != "營業時間待補充" for r in catalog.all_restaurants())
+
+
+def at(day, time):
+    """2026-12-21 是星期一；day 為 1–7。"""
+    return datetime.fromisoformat(f"2026-12-{20 + day} {time}")
+
+
+def test_opening_status():
+    text = "一二三四 11:00-14:00 17:00-20:00; 五 11:00-14:00; 日 0:00-24:00"
+    cases = {
+        (1, "10:59"): "休息中", (1, "11:00"): "營業中", (1, "14:00"): "休息中", (1, "19:59"): "營業中",
+        (5, "18:00"): "休息中", (6, "12:00"): "今日公休", (7, "00:00"): "營業中", (7, "23:59"): "營業中",
+    }
+    for (day, time), expected in cases.items():
+        assert hours.status(text, at(day, time)) == expected
+    assert hours.status("", at(1, "12:00")) is None
+    assert hours.now().utcoffset().total_seconds() == 8 * 3600
+
+
+@pytest.mark.parametrize("text", ["一 11:00", "一 14:00-11:00", "八 11:00-14:00", "一 11:00-25:00", "一", "一 9-17"])
+def test_invalid_opening_hours_are_rejected(text):
+    with pytest.raises(ValueError):
+        hours.parse(text)
+
+
+def test_open_now_filter_hides_closed_and_unknown():
+    shops = [shop(1, open_hours="每天 7:00-24:00"), shop(2, open_hours="一 11:00-14:00"), shop(3)]
+    noon, evening = at(1, "12:00"), at(1, "18:00")
+    assert ids(apply_filters(shops, Filters(), moment=evening)) == [1, 2, 3]
+    assert ids(apply_filters(shops, Filters(open_now=True), moment=noon)) == [1, 2]
+    assert ids(apply_filters(shops, Filters(open_now=True), moment=evening)) == [1]
+
+
+def test_every_restaurant_has_opening_hours(app):
+    with app.app_context():
+        assert all(hours.parse(r.open_hours or "") for r in catalog.all_restaurants())

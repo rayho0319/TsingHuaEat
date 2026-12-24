@@ -124,7 +124,7 @@ def home_page(filters, groups, count, top):
                 div(".pitch")[
                     h1["今天吃什麼？"],
                     p["設好條件，讓轉盤替你決定。"],
-                    pick_actions(count),
+                    pick_actions(filters, count),
                 ],
                 form(
                     "#filters.conditions",
@@ -149,9 +149,15 @@ def home_page(filters, groups, count, top):
     ]
 
 
-def pick_actions(count):
+def no_match(filters):
+    if filters.open_now:
+        return "現在沒有符合條件又在營業的餐廳。放寬條件，或取消「只看現在營業中的店」試試。"
+    return "沒有餐廳符合這些條件。提高預算、少選幾項條件，或換個關鍵字試試。"
+
+
+def pick_actions(filters, count):
     if not count:
-        return div("#pickActions", role="status")[p(".no-match")["沒有餐廳符合這些條件，提高預算或少選幾項試試。"]]
+        return div("#pickActions", role="status")[p(".no-match")[no_match(filters)]]
     return div("#pickActions")[
         pick_button(f"從 {count} 家抽一家"),
         button(".quiet", type="submit", form="filters")[f"看這 {count} 家"],
@@ -162,6 +168,9 @@ def filter_fields(filters, groups):
     """首頁與餐廳列表共用的篩選欄位。"""
     includes = {None: "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
     return fragment[
+        label(".switch.open-now")[
+            input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
+        ],
         div(".field-row")[
             label(for_="budget")["預算上限"], strong["$", output("#budgetLabel")[str(filters.budget)]]
         ],
@@ -269,7 +278,7 @@ def results(filters, result):
         div(".menu")[(menu_row(r) for r in result.items)],
         pagination(filters, result)
         if result.total
-        else p(".empty")["沒有符合的餐廳。提高預算、少選幾項條件，或換個關鍵字試試。"],
+        else p(".empty")[no_match(filters)],
     ]
 
 
@@ -280,10 +289,15 @@ def menu_row(r, element=article, note=None):
         div(".row-main")[
             h3[details_button(r, r.name, ".row-link")],
             p[place(r), rating and span(".rating")[rating]],
-            p(".hours")[note or r.hours],
+            p(".hours")[note or [open_status(r), r.hours]],
         ],
         price(r),
     ]
+
+
+def open_status(r):
+    text = r.status()
+    return text and span(class_=["status", {"open": text == "營業中"}])[text]
 
 
 def details_button(r, text, selector=".secondary"):
@@ -362,7 +376,7 @@ def details(r, user, groups, reviews_section, own_review):
         div(".details-head")[shop_icon(r), div[h2[r.name], p[place(r)]], price(r)],
         div(".info")[
             p[r.area, "，", a(href=map_url, target="_blank", rel="noopener")["在 Google 地圖查看"]],
-            (p[text] for _, text in r.info),
+            (p[icon == "🕒" and open_status(r), text] for icon, text in r.info),
         ],
         h3["加入我的群組"],
         group_choices(r, groups) if user else p(".muted")["登入後即可管理群組"],
