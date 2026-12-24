@@ -39,6 +39,19 @@ python app.py
 
 編輯 `data/restaurants.csv` 後重新啟動即可，不需要執行其他腳本。
 
+營業時間可以從[總務處公告](https://ddfm.site.nthu.edu.tw/p/404-1494-256455.php?Lang=zh-tw)自動更新，只會改 `open_hours` 與 `description`：
+
+```powershell
+python scripts/update_hours.py
+```
+
+GitHub Actions 每週一早上也會執行一次，有變動時自動開 PR，內容列出更新了哪些店與需要人工確認的公告。使用前要到 GitHub 專案的 Settings → Actions → General，勾選「Allow GitHub Actions to create and approve pull requests」。合併後再把營業時間更新到線上，在 `cloudflare` 資料夾執行：
+
+```powershell
+uv run python ../scripts/update_hours.py --sql build/hours.sql
+uv run pywrangler d1 execute tsinghua-eat --remote --file=build/hours.sql
+```
+
 - 以「店名＋區域」辨識餐廳，更新時會保留評價、群組與抽選次數。
 - 不知道價格時，`price_min` 與 `price_max` 留空。
 - 改店名或區域會被視為新餐廳；從 CSV 刪除某列，不會刪除資料庫中的餐廳。

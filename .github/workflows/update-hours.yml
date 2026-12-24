@@ -1,0 +1,47 @@
+# 每週一早上從總務處公告更新營業時間；有變動時開 PR，由人確認後再合併。
+name: update-hours
+on:
+  schedule:
+    - cron: "17 22 * * 0" # UTC 週日 22:17，即台灣時間週一 6:17
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: update-hours
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: auto/update-hours
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: 抓取公告
+        run: |
+          python scripts/update_hours.py > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      # 由這個流程開的 PR 不會觸發 check.yml，所以先在這裡測試
+      - run: python -m pytest
+      - name: 有變動時開 PR
+        run: |
+          if git diff --quiet -- data/restaurants.csv; then
+            echo "營業時間沒有變動"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add data/restaurants.csv
+          git commit -m "依總務處公告更新營業時間"
+          git push --force origin "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file report.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "依總務處公告更新營業時間" --body-file report.md
+          fi

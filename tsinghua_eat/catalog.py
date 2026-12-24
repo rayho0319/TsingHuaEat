@@ -103,7 +103,7 @@ class Restaurant:
         for part in filter(None, (text.strip() for text in self.description.split("|"))):
             if part.endswith(("後休息", "開始營業", "小時營業")):
                 continue
-            if "暫停營業" in part:
+            if "暫停營業" in part or "調整" in part:
                 icons.append(("📅", part))
             elif re.search(r"\d:\d\d|24小時", part):
                 icons.append(("🕒", part))
@@ -247,6 +247,7 @@ def _check(values):
     where = f"restaurants.csv「{values['name']}（{values['area']}）」"
     try:
         hours.parse(values["open_hours"])
+        hours.closures(values["open_hours"])
     except ValueError as error:
         raise ValueError(f"{where}的 open_hours 有誤：{error}") from error
     types = Restaurant(0, "", "", "", "", 0, None, None, None, 0, type=values["type"]).types
