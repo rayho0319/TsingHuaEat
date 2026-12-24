@@ -182,7 +182,9 @@ def save_review(restaurant_id):
     counted = members.save_review(
         user_id(), restaurant_id, request.form.get("rating"), request.form.get("comment", "")
     )
-    message = "評價已儲存" if counted else f"評價已儲存，本週已計入 {ranking.WEEKLY_LIMIT} 次，這次不計入近期評論數"
+    message = "評價已儲存"
+    if not counted:
+        message += f"，近 {ranking.RECENT_DAYS} 天已計入 {ranking.PERSON_LIMIT} 次，這次不計入近期評論數"
     return notify(details_content(restaurant_id), toast=message, **CATALOG_CHANGED)
 
 

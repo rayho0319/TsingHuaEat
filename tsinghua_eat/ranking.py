@@ -14,37 +14,40 @@ RATING_POINTS, RECENT_POINTS = 70, 30
 PRIOR = 3  # 每家店都當作多了幾則全站平均分的評價
 RECENT_DAYS = 15
 RECENT_FULL = 10  # 近期評論達到這個數量就拿滿分
-WEEKLY_LIMIT = 3  # 同一人對同一家店，每週（週一起算）最多計入幾次
+PERSON_LIMIT = 3  # 近期評論數中，同一人對同一家店最多計入幾次
 TIME = "%Y-%m-%d %H:%M"
 
 Activity = namedtuple("Activity", "total count recent")  # 評分總和、評價數、近期評論數
 Ranked = namedtuple("Ranked", "restaurant score recent")
 
 
+def _since(moment):
+    """近期的起點。"""
+    return (moment - timedelta(days=RECENT_DAYS)).strftime(TIME)
+
+
 def record(connection, user_id, restaurant_id, moment):
-    """記錄一次評論，回傳是否計入；本週已達上限時不計入。"""
-    monday = (moment - timedelta(days=moment.weekday())).strftime("%Y-%m-%d")
+    """記錄一次評論，回傳是否計入；近期已達上限時不計入。"""
     return bool(
         connection.execute(
             f"""INSERT INTO review_events(user_id, restaurant_id, created_at)
                 SELECT ?, ?, ? WHERE (
                     SELECT COUNT(*) FROM review_events
                     WHERE user_id = ? AND restaurant_id = ? AND created_at >= ?
-                ) < {WEEKLY_LIMIT}""",
-            (user_id, restaurant_id, moment.strftime(TIME), user_id, restaurant_id, monday),
+                ) < {PERSON_LIMIT}""",
+            (user_id, restaurant_id, moment.strftime(TIME), user_id, restaurant_id, _since(moment)),
         ).rowcount
     )
 
 
 def activity(moment=None):
     """回傳 {餐廳 ID: Activity}，只包含有評價的餐廳。"""
-    since = ((moment or hours.now()) - timedelta(days=RECENT_DAYS)).strftime(TIME)
     rows = db.get().execute(
         """SELECT v.restaurant_id, SUM(v.rating) AS total, COUNT(*) AS count,
                   (SELECT COUNT(*) FROM review_events e
                    WHERE e.restaurant_id = v.restaurant_id AND e.created_at >= ?) AS recent
            FROM reviews v GROUP BY v.restaurant_id""",
-        (since,),
+        (_since(moment or hours.now()),),
     )
     return {row["restaurant_id"]: Activity(row["total"], row["count"], row["recent"]) for row in rows}
 

@@ -73,10 +73,11 @@ def test_reviews_saved_by_older_versions_are_compared(app, member):
     assert review(member, 4, "丙", restaurant=2).status_code == 200
 
 
-def test_only_three_reviews_count_each_week(app, member, clock):
-    for rating in (1, 2, 3):
+def test_only_three_reviews_count_in_fifteen_days(app, member, clock):
+    for day, rating in ((21, 1), (22, 2), (28, 3)):
+        clock(f"2026-12-{day} 08:00")
         assert toast(review(member, rating)) == "評價已儲存"
-    clock("2026-12-27 23:59")  # 同一週的星期日
+    clock("2027-01-05 08:00")  # 距離第一次剛好 15 天
     response = review(member, 4)
     assert response.status_code == 200 and "不計入近期評論數" in toast(response)
     with app.app_context():
@@ -86,9 +87,10 @@ def test_only_three_reviews_count_each_week(app, member, clock):
     assert toast(review(sign_up(app, "other"), 4)) == "評價已儲存"  # 其他人也不受影響
     assert (recent(app), recent(app, 2)) == (4, 1)
 
-    clock("2026-12-28 00:00")  # 下週一重新計算
+    clock("2027-01-05 08:01")  # 第一次超過 15 天，空出一次
     assert toast(review(member, 5)) == "評價已儲存"
-    assert recent(app) == 5
+    assert "不計入近期評論數" in toast(review(member, 4))
+    assert recent(app) == 4  # 自己 3 次，另一人 1 次
 
 
 def test_old_reviews_are_not_recent(app, member, clock):
