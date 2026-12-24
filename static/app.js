@@ -32,10 +32,61 @@ document.addEventListener('htmx:afterSwap', e => {
 
 document.addEventListener('input', e => {
     const label = document.getElementById(e.target.dataset.output);
-    if (label) label.textContent = e.target.value;
+    if (!label) return;
+    // 分級滑桿顯示文字，其他滑桿顯示數字
+    label.textContent = e.target.dataset.labels?.split('|')[e.target.value] ?? e.target.value;
+    if (e.target.dataset.labels) e.target.setAttribute('aria-valuetext', label.textContent);
+});
+
+// 依距離加權：使用者勾選後才取得位置，並只附在抽選請求的內容中
+const nearby = document.getElementById('nearby');
+let position = null;
+let locating = false;
+
+function locate() {
+    return new Promise(resolve => {
+        const fail = error => {
+            position = null;
+            nearby.checked = false;
+            sessionStorage.removeItem('nearby');
+            showToast(!isSecureContext ? '定位需要 HTTPS 網址，這次不計算距離'
+                : error?.code === 1 ? '沒有定位權限，這次不計算距離' : '目前無法定位，這次不計算距離');
+            resolve();
+        };
+        if (!isSecureContext || !navigator.geolocation) return fail();
+        navigator.geolocation.getCurrentPosition(
+            ({ coords }) => { position = coords; resolve(); }, fail, { timeout: 8000, maximumAge: 60000 });
+    });
+}
+
+if (nearby) {
+    nearby.checked = sessionStorage.getItem('nearby') === '1';
+    nearby.addEventListener('change', () => {
+        position = null;
+        if (!nearby.checked) return sessionStorage.removeItem('nearby');
+        sessionStorage.setItem('nearby', '1');
+        locate();
+    });
+}
+
+document.addEventListener('htmx:confirm', async e => {
+    if (!nearby?.checked || !e.detail.path.startsWith('/pick')) return;
+    e.preventDefault();
+    if (locating) return;
+    locating = true;
+    await locate();
+    locating = false;
+    e.detail.issueRequest();
+});
+
+document.addEventListener('htmx:configRequest', e => {
+    if (!nearby?.checked || !position || !e.detail.path.startsWith('/pick')) return;
+    e.detail.parameters.latitude = position.latitude.toFixed(4);
+    e.detail.parameters.longitude = position.longitude.toFixed(4);
 });
 
 document.addEventListener('click', e => {
+    if (e.target.closest('[data-clear]')) sessionStorage.removeItem('nearby');
     if (e.target.closest('[data-skip-spin]')) e.target.closest('.spin').classList.add('done');
     // 點擊彈窗外側即可關閉
     if (e.target === modal) modal.close();

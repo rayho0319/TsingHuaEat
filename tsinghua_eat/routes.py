@@ -4,7 +4,7 @@ from functools import wraps
 
 from flask import Blueprint, Response, flash, g, get_flashed_messages, request, session
 
-from . import catalog, members, views, wheel
+from . import catalog, members, places, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -73,8 +73,14 @@ def home():
     filters = catalog.Filters.from_args(request.args)
     shops = catalog.all_restaurants()
     groups = members.groups(user_id())
-    count = len(catalog.apply_filters(shops, filters, groups, use_search=False))
-    content = views.home_page(filters, groups, count, catalog.leaderboard(shops))
+    content = views.home_page(
+        filters,
+        groups,
+        catalog.known_fields(shops),
+        drawable=len(catalog.draw_candidates(shops, filters, groups)),
+        exact=len(catalog.apply_filters(shops, filters, groups, use_search=False)),
+        top=catalog.leaderboard(shops),
+    )
     return render_page("home", content, filters)
 
 
@@ -82,9 +88,10 @@ def home():
 def restaurants():
     filters = catalog.Filters.from_args(request.args)
     groups = members.groups(user_id())
-    matched = catalog.apply_filters(catalog.all_restaurants(), filters, groups)
+    shops = catalog.all_restaurants()
+    matched = catalog.apply_filters(shops, filters, groups)
     result = catalog.paginate(matched, filters.page, filters.page_size)
-    return render_page("restaurants", views.restaurants_page(filters, result, groups), filters)
+    return render_page("restaurants", views.restaurants_page(filters, result, groups, catalog.known_fields(shops)), filters)
 
 
 @bp.get("/groups")
@@ -99,14 +106,14 @@ def groups():
 @bp.post("/pick")
 def pick():
     filters = catalog.Filters.from_args(request.values)
-    candidates = catalog.apply_filters(
-        catalog.all_restaurants(), filters, members.groups(user_id()), use_search=False
-    )
-    spin = wheel.spin(candidates)
+    # 位置只從請求內容讀取，不放在網址，也不儲存
+    position = places.parse_position(request.form.get("latitude"), request.form.get("longitude"))
+    shops = catalog.all_restaurants()
+    spin = wheel.spin(catalog.draw_candidates(shops, filters, members.groups(user_id()), position=position))
     if spin is None:
         raise UserError("沒有符合條件的餐廳，請放寬條件", 404)
     wheel.record_pick(spin.winner.id)
-    return str(views.spin_result(spin, filters))
+    return str(views.spin_result(spin, filters, position))
 
 
 # ---- 餐廳詳情與評價 ----

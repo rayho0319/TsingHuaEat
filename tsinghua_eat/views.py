@@ -8,7 +8,7 @@ from htpy import (
     section, select, small, span, strong, svg, textarea, title,
 )
 
-from . import catalog, members
+from . import catalog, members, places
 
 MODAL = {"hx-target": "#modalBody", "hx-swap": "innerHTML"}
 SILENT = {"hx-swap": "none"}  # 只觸發事件或提示，不替換內容
@@ -117,14 +117,14 @@ def pick_button(text, selector=".pick", **attributes):
 # ---- 首頁 ----
 
 
-def home_page(filters, groups, count, top):
+def home_page(filters, groups, known, drawable, exact, top):
     return fragment[
         section(".picker")[
             div(".wrap.picker-grid")[
                 div(".pitch")[
                     h1["今天吃什麼？"],
                     p["設好條件，讓轉盤替你決定。"],
-                    pick_actions(filters, count),
+                    pick_actions(filters, drawable, exact),
                 ],
                 form(
                     "#filters.conditions",
@@ -140,8 +140,8 @@ def home_page(filters, groups, count, top):
                     hx_disinherit="*",
                 )[
                     hidden_inputs(filters, ("applied", "search", "sort", "page_size")),
-                    div(".panel-head")[h2["條件"], a(".link", href=url_for("main.home"))["清除條件"]],
-                    filter_fields(filters, groups),
+                    div(".panel-head")[h2["條件"], a(".link", href=url_for("main.home"), data_clear=True)["清除條件"]],
+                    filter_fields(filters, groups, known),
                 ],
             ]
         ],
@@ -155,21 +155,44 @@ def no_match(filters):
     return "沒有餐廳符合這些條件。提高預算、少選幾項條件，或換個關鍵字試試。"
 
 
-def pick_actions(filters, count):
-    if not count:
+def pick_actions(filters, drawable, exact):
+    """drawable 是可能抽中的家數，exact 是完全符合所有條件的家數。"""
+    if not drawable:
         return div("#pickActions", role="status")[p(".no-match")[no_match(filters)]]
     return div("#pickActions")[
-        pick_button(f"從 {count} 家抽一家"),
-        button(".quiet", type="submit", form="filters")[f"看這 {count} 家"],
+        pick_button(f"從 {drawable} 家抽一家"),
+        exact > 0
+        and button(".quiet", type="submit", form="filters")[
+            f"看這 {exact} 家" if exact == drawable else f"看完全符合的 {exact} 家"
+        ],
+        exact != drawable and p(".pick-hint")["符合越多條件的店，越容易抽中。"],
     ]
 
 
-def filter_fields(filters, groups):
+def slider(text, name, levels, value):
+    """分級滑桿，選的是可接受的上限；拉到最右邊代表不限。"""
+    labels = [levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限"]
+    return fragment[
+        div(".field-row")[label(for_=name)[text], strong[output(f"#{name}Label")[labels[value]]]],
+        input(
+            f"#{name}", type="range", name=name, value=str(value), min="0", max=str(len(levels) - 1),
+            data_output=f"{name}Label", data_labels="|".join(labels), aria_valuetext=labels[value],
+        ),
+        div(".range-label")[(span[level] for level in levels)],
+    ]
+
+
+def filter_fields(filters, groups, known):
     """首頁與餐廳列表共用的篩選欄位。"""
     includes = {None: "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
     return fragment[
         label(".switch.open-now")[
             input(type="checkbox", name="open", value="1", checked=filters.open_now), "只看現在營業中的店"
+        ],
+        # 沒有 name，所以不會進入網址；勾選後才由 app.js 詢問定位權限
+        label(".switch.nearby")[
+            input("#nearby", type="checkbox", autocomplete="off"),
+            span["離我越近，越容易抽中", small["會詢問定位權限，位置只用來抽選，不會儲存"]],
         ],
         div(".field-row")[
             label(for_="budget")["預算上限"], strong["$", output("#budgetLabel")[str(filters.budget)]]
@@ -179,8 +202,11 @@ def filter_fields(filters, groups):
             min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
         ),
         div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
+        "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, filters.waiting),
+        "lightness" in known and slider("清淡程度", "lightness", catalog.LIGHTNESS, filters.lightness),
         chips("區域", "area", catalog.AREAS, filters.areas),
         chips("種類", "category", catalog.CATEGORIES, filters.categories),
+        "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
         label(".field", for_="groupFilter")["只看群組"],
         select("#groupFilter", name="group")[
             (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
@@ -222,7 +248,7 @@ def leaderboard(restaurants):
 # ---- 餐廳列表 ----
 
 
-def restaurants_page(filters, result, groups):
+def restaurants_page(filters, result, groups, known):
     here = url_for("main.restaurants")
     count = filters.active_count
     return form(
@@ -249,8 +275,8 @@ def restaurants_page(filters, result, groups):
             ],
         ],
         aside("#filterPanel.conditions")[
-            div(".panel-head")[h2["條件"], a(".link", href=here)["清除條件"]],
-            filter_fields(filters, groups),
+            div(".panel-head")[h2["條件"], a(".link", href=here, data_clear=True)["清除條件"]],
+            filter_fields(filters, groups, known),
             pick_button("依條件抽一家", ".pick.full"),
         ],
         div(".browse-main")[
@@ -322,13 +348,16 @@ def pagination(filters, result):
 # ---- 轉盤（彈窗內容） ----
 
 
-def spin_result(spin, filters):
+def spin_result(spin, filters, position=None):
     actions = div(".actions")[
         details_button(spin.winner, "看餐廳詳情", ".primary"),
         button(".secondary", MODAL, type="button", hx_post=url_for("main.pick") + filters.query())["再抽一次"],
     ]
     if not spin.items:
-        return div(".spin")[ticket(spin.winner), p(".muted")["符合條件的只有這家店，不用轉了。"], actions]
+        return div(".spin")[
+            ticket(spin.winner), match_note(spin.winner, filters, position),
+            p(".muted")["符合條件的只有這家店，不用轉了。"], actions,
+        ]
     return div(".spin")[
         div(".stage")[
             div(".while-spinning")[
@@ -346,7 +375,17 @@ def spin_result(spin, filters):
                 )
             ]
         ],
-        div(".after-spin")[actions],
+        div(".after-spin")[match_note(spin.winner, filters, position), actions],
+    ]
+
+
+def match_note(r, filters, position):
+    checks = catalog.preferences(r, filters)
+    matched = [name for name, ok in checks.items() if ok]
+    meters = places.distance(r.area, position)
+    return fragment[
+        checks and p(".match-note")[f"符合 {len(checks)} 項條件中的 {len(matched)} 項：{'、'.join(matched)}"],
+        meters is not None and p(".match-note")[f"直線距離約 {places.distance_label(meters)}"],
     ]
 
 
@@ -377,6 +416,9 @@ def details(r, user, groups, reviews_section, own_review):
         div(".info")[
             p[r.area, "，", a(href=map_url, target="_blank", rel="noopener")["在 Google 地圖查看"]],
             (p[icon == "🕒" and open_status(r), text] for icon, text in r.info),
+            r.types and p[f"餐廳類型：{'、'.join(r.types)}"],
+            r.waiting and p[f"等待時間：{r.waiting}"],
+            r.lightness and p[f"清淡程度：{r.lightness}"],
         ],
         h3["加入我的群組"],
         group_choices(r, groups) if user else p(".muted")["登入後即可管理群組"],

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from conftest import HTMX, sign_up
 
-from tsinghua_eat import catalog
+from tsinghua_eat import catalog, db
 
 
 def toast(response):
@@ -124,10 +124,25 @@ def test_filter_count_badge(client):
     assert 'id="filterCount" class="badge">4<' in page  # 預算、兩個區域、取消排除
 
 
-def test_pick_button_shows_matching_count(client):
-    assert "從 45 家抽一家" in client.get("/").text
+def test_pick_button_counts_partial_matches(client):
+    page = client.get("/").text
+    assert "從 45 家抽一家" in page and "看這 45 家" in page
+    # 沒有完全符合的店，但符合其中一項的仍可抽
     page = client.get("/?applied=1&budget=50&area=風雲樓&category=麵食").text
-    assert "沒有餐廳符合這些條件" in page and "hx-post=\"/pick\"" not in page
+    assert "符合越多條件的店，越容易抽中" in page and "完全符合" not in page
+    page = client.post("/pick?applied=1&budget=50&area=風雲樓&category=麵食", headers=HTMX).text
+    assert "符合 2 項條件中的 1 項" in page
+
+
+def test_new_conditions_appear_once_data_exists(client, app):
+    assert 'name="waiting"' not in client.get("/").text
+    with app.app_context(), db.get() as c:
+        c.execute("UPDATE restaurants SET waiting='快', lightness='輕', type='早餐' WHERE name='麥當勞'")
+    for path in ("/", "/restaurants"):
+        page = client.get(path).text
+        assert all(f'name="{name}"' in page for name in ("waiting", "lightness", "type"))
+    page = client.get("/restaurants?applied=1&budget=300&waiting=1&type=早餐").text
+    assert "找到 1 家" in page and "麥當勞" in page and "極快到快" in page
 
 
 def test_open_now_applies_to_list_and_pick(client, monkeypatch):
@@ -139,3 +154,12 @@ def test_open_now_applies_to_list_and_pick(client, monkeypatch):
     assert "7-ELEVEN" in client.post("/pick?applied=1&open=1", headers={"HX-Request": "true"}).text
     assert "現在沒有符合條件又在營業的餐廳" in client.get("/?applied=1&open=1&category=麵食").text
     assert "找到 45 家" in client.get("/restaurants").text
+
+
+def test_position_is_optional_and_only_read_from_the_request_body(client):
+    here = {"latitude": "24.7930", "longitude": "120.9931"}
+    assert "直線距離約" in client.post("/pick", headers=HTMX, data=here).text
+    assert "直線距離約" not in client.post("/pick", headers=HTMX).text
+    assert "直線距離約" not in client.post("/pick?latitude=24.79&longitude=120.99", headers=HTMX).text
+    response = client.post("/pick", headers=HTMX, data={"latitude": "x", "longitude": "999"})
+    assert response.status_code == 200 and "直線距離約" not in response.text

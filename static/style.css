@@ -93,6 +93,8 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 #pickActions { display: flex; flex-wrap: wrap; gap: 10px; min-height: 58px; margin-top: 22px; }
 .pitch .pick { min-height: 58px; padding: 10px 26px; font-size: 20px; }
 .pitch .quiet { min-height: 58px; }
+.pick-hint { width: 100%; font-size: 15px; }
+.match-note { margin-bottom: 14px; font-weight: 600; }
 .no-match { padding: 14px 16px; border: 1px solid var(--red); }
 .conditions { border: 2px solid var(--red); background: var(--slip); }
 .panel-head, .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -104,12 +106,14 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .field-row strong { color: var(--red); font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .conditions input[type=range] { width: calc(100% - 24px); margin: 0 12px; }
 .range-label { display: flex; justify-content: space-between; padding: 0 12px 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.range-label + .field-row { border-top: 1px solid var(--line); }
 .chips { display: grid; grid-template-columns: repeat(2, 1fr); min-width: 0; margin: 0; padding: 0; border: 0; }
 .chips legend, .conditions .field { float: left; grid-column: 1 / -1; width: 100%; margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--tint); color: var(--red-dark); font-weight: 700; font-size: 15px; }
 .conditions .field { float: none; }
 .chips small { margin-left: 4px; font-size: 13px; font-weight: 400; }
 .chip { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 4px 12px; border-top: 1px solid var(--line); font-weight: 600; line-height: 1.25; cursor: pointer; transition: background-color .15s; }
 .chip:nth-of-type(odd) { border-right: 1px solid var(--line); }
+.chip:last-child:nth-of-type(odd) { grid-column: 1 / -1; border-right: 0; }
 .chip:hover, .switch:hover { background: var(--tint); }
 .chip input { order: 1; }
 .chip:has(:checked) { font-weight: 800; }
@@ -118,6 +122,7 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .conditions select { border-width: 1px 0; border-color: var(--line); background-position: right 19px center; }
 .conditions select:focus-visible { outline-offset: -3px; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.nearby small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
 .open-now { border-bottom: 1px solid var(--line); }
 
 /* ---- 菜單列：左店名、右價格，整列可點 ---- */
@@ -236,10 +241,11 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .pitch > p { align-self: end; }
     #pickActions { flex-direction: column; align-items: flex-start; }
     .menu { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-    .browse { grid-template-columns: 300px minmax(0, 1fr); gap: 16px 40px; align-items: start; }
+    .browse { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 16px 40px; align-items: start; }
     .browse > h1 { grid-column: 1 / -1; }
     .toolbar, .browse-main { grid-column: 2; }
     .filter-toggle { display: none; }
+    #filterPanel .pick { position: sticky; bottom: 0; }
     #filterPanel, #filterPanel:not(.open) { display: block; grid-column: 1; grid-row: 2 / span 2; position: sticky; top: 84px; max-height: calc(100dvh - 100px); overflow: auto; }
 }
 

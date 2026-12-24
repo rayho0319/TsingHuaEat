@@ -19,14 +19,16 @@ class Spin:
         return 360 / len(self.items)
 
 
-def spin(candidates, rng=random):
-    """以相同機率選出一家；沒有候選餐廳時回傳 None。"""
-    if not candidates:
+def spin(weighted, rng=random):
+    """從 [(餐廳, 權重), ...] 依權重選出一家；沒有候選餐廳時回傳 None。"""
+    if not weighted:
         return None
-    winner = rng.choice(candidates)
+    winner = rng.choices([r for r, _ in weighted], [w for _, w in weighted])[0]
 
     # 格數等於家數；同名分店只放一格，中選的優先
-    others = {r.name: r for r in rng.sample(candidates, len(candidates)) if r.name != winner.name}
+    # 其餘格子也依權重挑選，越符合條件的店越常出現在轉盤上
+    shuffled = sorted(weighted, key=lambda pair: rng.random() ** (1 / pair[1]))
+    others = {r.name: r for r, _ in reversed(shuffled) if r.name != winner.name}
     if not others:
         return Spin(winner, [])
     items = [winner, *others.values()][:MAX_SLICES]
