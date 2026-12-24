@@ -35,7 +35,8 @@ def load_user():
 
 @bp.errorhandler(UserError)
 def show_error(error):
-    return notify(toast=str(error), status=error.status)
+    # 表單會把訊息顯示在欄位旁，其他情況顯示為提示
+    return notify(status=error.status, failure=str(error))
 
 
 def user_id():
@@ -70,15 +71,20 @@ def render_page(tab, content, filters):
 @bp.get("/")
 def home():
     filters = catalog.Filters.from_args(request.args)
-    return render_page("home", views.home_page(filters, members.groups(user_id())), filters)
+    shops = catalog.all_restaurants()
+    groups = members.groups(user_id())
+    count = len(catalog.apply_filters(shops, filters, groups, use_search=False))
+    content = views.home_page(filters, groups, count, catalog.leaderboard(shops))
+    return render_page("home", content, filters)
 
 
 @bp.get("/restaurants")
 def restaurants():
     filters = catalog.Filters.from_args(request.args)
-    matched = catalog.apply_filters(catalog.all_restaurants(), filters, members.groups(user_id()))
+    groups = members.groups(user_id())
+    matched = catalog.apply_filters(catalog.all_restaurants(), filters, groups)
     result = catalog.paginate(matched, filters.page, filters.page_size)
-    return render_page("restaurants", views.restaurants_page(filters, result), filters)
+    return render_page("restaurants", views.restaurants_page(filters, result, groups), filters)
 
 
 @bp.get("/groups")
@@ -87,7 +93,7 @@ def groups():
     return render_page("groups", views.groups_page(g.user, members.groups(user_id())), filters)
 
 
-# ---- 抽選與排行榜 ----
+# ---- 抽選 ----
 
 
 @bp.post("/pick")
@@ -98,14 +104,9 @@ def pick():
     )
     spin = wheel.spin(candidates)
     if spin is None:
-        raise UserError("沒有符合條件的餐廳", 404)
+        raise UserError("沒有符合條件的餐廳，請放寬條件", 404)
     wheel.record_pick(spin.winner.id)
     return str(views.spin_result(spin, filters))
-
-
-@bp.get("/leaderboard")
-def leaderboard():
-    return str(views.leaderboard(catalog.leaderboard(catalog.all_restaurants())))
 
 
 # ---- 餐廳詳情與評價 ----
@@ -207,7 +208,7 @@ def auth(mode):
     uid = action(request.form.get("username", ""), request.form.get("password", ""))
     session.clear()
     session["uid"] = uid
-    return refresh_with("歡迎使用清華吃")
+    return refresh_with("已登入" if mode == "login" else "已註冊並登入")
 
 
 @bp.post("/auth/logout")

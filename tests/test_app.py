@@ -6,7 +6,8 @@ from tsinghua_eat import catalog
 
 
 def toast(response):
-    return json.loads(response.headers["HX-Trigger"])["toast"]
+    events = json.loads(response.headers["HX-Trigger"])
+    return events.get("toast") or events["failure"]
 
 
 def picks(app):
@@ -15,15 +16,15 @@ def picks(app):
 
 
 def test_pages_render(client):
-    for path in ("/", "/restaurants", "/groups", "/leaderboard", "/restaurants/1", "/auth/login", "/auth/register"):
+    for path in ("/", "/restaurants", "/groups", "/restaurants/1", "/auth/login", "/auth/register"):
         assert client.get(path).status_code == 200, path
 
 
 def test_list_filters_and_paginates(client):
-    assert "找到 45 家餐廳" in client.get("/restaurants").text
+    assert "找到 45 家" in client.get("/restaurants").text
     assert client.get("/restaurants").text.count('class="restaurant"') == 12
-    assert "找到 1 家餐廳" in client.get("/restaurants?search=麥當勞").text
-    assert "沒有符合條件的餐廳" in client.get("/restaurants?search=不存在").text
+    assert "找到 1 家" in client.get("/restaurants?search=麥當勞").text
+    assert "沒有符合的餐廳" in client.get("/restaurants?search=不存在").text
 
 
 def test_pick_counts_once_and_ignores_search(app, client):
@@ -35,7 +36,7 @@ def test_pick_counts_once_and_ignores_search(app, client):
 def test_pick_without_candidates(app, client, member):
     member.post("/groups", headers=HTMX, data={"name": "空的", "kind": "include"})
     response = member.post("/pick?applied=1&group=3", headers=HTMX)
-    assert response.status_code == 404 and toast(response) == "沒有符合條件的餐廳"
+    assert response.status_code == 404 and toast(response) .startswith("沒有符合條件的餐廳")
     assert picks(app) == 0
 
 
@@ -44,12 +45,12 @@ def test_register_and_login_errors(app, client, member):
         return client.post(f"/auth/{mode}", headers=HTMX, data={"username": name, "password": password})
 
     assert post("register", "ab", "secret123").status_code == 400
-    assert toast(post("register", "member", "secret123")) == "帳號已被使用"
+    assert "已被使用" in toast(post("register", "member", "secret123"))
     assert post("login", "member", "wrong-password").status_code == 401
     assert post("login", "member", "secret123").headers["HX-Refresh"] == "true"
-    assert "嗨，member" in client.get("/").text
+    assert ">member<" in client.get("/").text
     client.post("/auth/logout", headers=HTMX)
-    assert "嗨，member" not in client.get("/").text
+    assert ">member<" not in client.get("/").text
 
 
 def test_members_only_actions(client):
@@ -68,7 +69,7 @@ def test_review_is_overwritten_and_escaped(member):
 
     review(5, "第一次")
     page = review(2, "<script>alert(1)</script>").text
-    assert "使用者評價 (1)" in page and "★★☆☆☆" in page and "第一次" not in page
+    assert "評價（1）" in page and "★★☆☆☆" in page and "第一次" not in page
     assert "<script>" not in page
     assert review(6, "").status_code == 400
     assert review(5, "字" * 501).status_code == 400
@@ -84,8 +85,8 @@ def test_like_toggles(app, member):
 
 def test_excluded_group_hides_restaurant(member):
     member.post("/groups/2/restaurants/2", headers=HTMX)  # 群組 2 為預設的不吃清單
-    assert "找到 44 家餐廳" in member.get("/restaurants").text
-    assert "找到 45 家餐廳" in member.get("/restaurants?applied=1").text
+    assert "找到 44 家" in member.get("/restaurants").text
+    assert "找到 45 家" in member.get("/restaurants?applied=1").text
 
 
 def test_groups_are_private(app, member):
@@ -107,3 +108,22 @@ def test_session_of_deleted_user_is_ignored(client):
         session["uid"] = 999
     assert "登入" in client.get("/").text
     assert client.post("/groups", headers=HTMX, data={"name": "x"}).status_code == 401
+
+
+def test_leaderboard_lists_only_restaurants_with_activity(client):
+    assert "還沒有排名" in client.get("/").text
+    client.post("/pick", headers=HTMX)
+    page = client.get("/").text
+    assert "還沒有排名" not in page and page.count("抽中 1 次") == 1
+
+
+def test_filter_count_badge(client):
+    assert 'id="filterCount" class="badge" hidden' in client.get("/restaurants").text
+    page = client.get("/restaurants?applied=1&budget=100&area=小吃部&area=其他").text
+    assert 'id="filterCount" class="badge">4<' in page  # 預算、兩個區域、取消排除
+
+
+def test_pick_button_shows_matching_count(client):
+    assert "從 45 家抽一家" in client.get("/").text
+    page = client.get("/?applied=1&budget=50&area=風雲樓&category=麵食").text
+    assert "沒有餐廳符合這些條件" in page and "hx-post=\"/pick\"" not in page

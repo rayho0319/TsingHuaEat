@@ -1,5 +1,6 @@
 """餐廳資料：從 CSV 同步、查詢、篩選、排序、分頁、排行榜。"""
 import csv
+import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
 
@@ -11,7 +12,7 @@ SORTS = {
     "default": "預設排序",
     "rating": "評分最高",
     "price": "價格最低",
-    "popular": "熱門排行 ✨",
+    "popular": "最常抽中",
 }
 PAGE_SIZES = {6: "每頁 6 間", 12: "每頁 12 間", 24: "每頁 24 間", 999: "顯示全部"}
 BUDGET_MIN, BUDGET_MAX, BUDGET_STEP, BUDGET_DEFAULT = 50, 300, 10, 150
@@ -57,10 +58,10 @@ class Restaurant:
     @property
     def price_label(self):
         if not self.has_price:
-            return "價格待補充"
+            return "價格未知"
         if self.price_min == self.price_max:
-            return f"NT$ {self.price_min}"
-        return f"NT$ {self.price_min}～{self.price_max}"
+            return f"${self.price_min}"
+        return f"${self.price_min}–{self.price_max}"
 
     @property
     def rating_label(self):
@@ -79,6 +80,25 @@ class Restaurant:
             if any(keyword in self.name for keyword in keywords):
                 return icon
         return CATEGORY_ICONS.get(self.category, "🍽️")
+
+    @property
+    def info(self):
+        """把描述拆成 (圖示, 文字)，並略過「20:00後休息」這類匯入當下的狀態。"""
+        icons = []
+        for part in filter(None, (text.strip() for text in self.description.split("|"))):
+            if part.endswith(("後休息", "開始營業", "小時營業")):
+                continue
+            if "暫停營業" in part:
+                icons.append(("📅", part))
+            elif re.search(r"\d:\d\d|24小時", part):
+                icons.append(("🕒", part))
+            else:
+                icons.append(("📞", part))
+        return icons
+
+    @property
+    def hours(self):
+        return next((text for icon, text in self.info if icon == "🕒"), "營業時間待補充")
 
     def matches(self, keyword):
         text = " ".join((self.name, self.area_group, self.area, self.description))
@@ -139,6 +159,19 @@ class Filters:
         if self.page > 1:
             pairs.append(("page", self.page))
         return [(k, v) for k, v in pairs if k not in skip]
+
+    @property
+    def active_count(self):
+        """已調整的篩選條件數量，不含搜尋與排序。"""
+        return sum(
+            (
+                self.budget != BUDGET_DEFAULT,
+                len(self.areas),
+                len(self.categories),
+                self.group is not None,
+                not self.exclude,
+            )
+        )
 
     def query(self, **changes):
         current = replace(self, **changes)
@@ -234,4 +267,6 @@ def sort_restaurants(restaurants, sort):
 
 
 def leaderboard(restaurants, size=5):
-    return sorted(restaurants, key=lambda r: -((r.avg_rating or 0) * 10 + r.picks))[:size]
+    """平均評分 × 10 + 抽選次數；還沒有評分也沒被抽過的餐廳不列入。"""
+    ranked = [r for r in restaurants if r.avg_rating or r.picks]
+    return sorted(ranked, key=lambda r: -((r.avg_rating or 0) * 10 + r.picks))[:size]

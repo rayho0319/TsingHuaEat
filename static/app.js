@@ -13,6 +13,14 @@ function showToast(message) {
 }
 
 document.addEventListener('toast', e => showToast(e.detail.value));
+// 表單錯誤顯示在按鈕上方，其他錯誤用提示
+document.addEventListener('failure', e => {
+    const slot = e.target.querySelector?.('[data-error]');
+    if (!slot) return showToast(e.detail.value);
+    slot.textContent = e.detail.value;
+    slot.hidden = false;
+    e.target.querySelector('input:not([type=range]), textarea')?.focus();
+});
 document.addEventListener('close-modal', () => modal.close());
 document.addEventListener('htmx:sendError', () => showToast('連線失敗，請稍後再試'));
 
@@ -29,6 +37,14 @@ document.addEventListener('input', e => {
 
 document.addEventListener('click', e => {
     if (e.target.closest('[data-skip-spin]')) e.target.closest('.spin').classList.add('done');
+    // 點擊彈窗外側即可關閉
+    if (e.target === modal) modal.close();
+    // 手機版展開或收合篩選面板
+    const toggle = e.target.closest('.filter-toggle');
+    if (toggle) {
+        const open = document.getElementById('filterPanel').classList.toggle('open');
+        toggle.setAttribute('aria-expanded', open);
+    }
 });
 
 if (toast.dataset.message) showToast(toast.dataset.message);

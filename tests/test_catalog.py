@@ -118,8 +118,9 @@ def test_wheel_pointer_lands_on_winner():
     for size in (2, 3, 8, 20):
         for _ in range(200):
             spin = wheel.spin([shop(i) for i in range(size)], rng)
-            assert len(spin.items) == wheel.SLICES
-            landed = int((-spin.rotation % 360) // wheel.SLICE_ANGLE)
+            assert len(spin.items) == min(size, wheel.MAX_SLICES)
+            assert len({r.name for r in spin.items}) == len(spin.items)
+            landed = int((-spin.rotation % 360) // spin.slice_angle)
             assert spin.items[landed].id == spin.winner.id
 
 
@@ -129,3 +130,27 @@ def test_wheel_is_fair_and_handles_small_lists():
     assert all(850 < n < 1150 for n in counts.values())
     assert wheel.spin([]) is None
     assert wheel.spin([shop(1)]).items == []
+
+
+def test_wheel_shows_branches_with_same_name_once():
+    rng = random.Random(3)
+    shops = [shop(1, name="7-ELEVEN"), shop(2, name="7-ELEVEN", area="教學大樓"), shop(3), shop(4)]
+    winners = Counter()
+    for _ in range(4000):
+        spin = wheel.spin(shops, rng)
+        winners[spin.winner.id] += 1
+        assert sorted(r.name for r in spin.items) == ["7-ELEVEN", "店3", "店4"]
+        assert spin.winner in spin.items
+    assert all(850 < winners[r.id] < 1150 for r in shops)
+    assert wheel.spin(shops[:2]).items == []
+
+
+def test_description_is_split_into_info():
+    text = "20:00後休息 | 0911-684-701 | 11:00-20:00 | 每周日暫停營業。"
+    assert shop(1, description=text).info == [("📞", "0911-684-701"), ("🕒", "11:00-20:00"), ("📅", "每周日暫停營業。")]
+    assert shop(1, description="24 小時營業 | 24小時").hours == "24小時"
+
+
+def test_every_restaurant_has_hours(app):
+    with app.app_context():
+        assert all(r.hours != "營業時間待補充" for r in catalog.all_restaurants())
