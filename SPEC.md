@@ -45,12 +45,13 @@
 app.py                      啟動入口
 tsinghua_eat/routes.py      路由
 tsinghua_eat/views.py       畫面元件
-tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁、排行榜
+tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁
 tsinghua_eat/wheel.py       轉盤抽選
 tsinghua_eat/weights.py     抽選權重公式
 tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
+tsinghua_eat/ranking.py     人氣餐廳的計分與近期評論數
 tsinghua_eat/saved.py       儲存的篩選條件
 tsinghua_eat/friends.py     好友
 tsinghua_eat/rooms.py       房間：成員、疊加條件、抽選
@@ -163,13 +164,16 @@ tests/                      自動化測試
 
 ### F4 人氣餐廳（排行榜）
 
-在首頁顯示分數最高的 5 家餐廳，不受篩選條件影響。沒有評分也沒被抽過的餐廳不列入：
+在首頁顯示分數最高的 5 家餐廳，不受篩選條件影響。沒有評價的餐廳不列入，抽中次數不影響排名。滿分 100 分，計算方式在 `ranking.py`：
 
 ```text
-分數 = 平均評分 × 10 + 抽選次數      （無評分以 0 計）
+分數     = 修正評分 ÷ 5 × 70 ＋ min(近期評論數, 10) ÷ 10 × 30
+修正評分 = (3 × 全站平均 ＋ 該店評分總和) ÷ (3 ＋ 該店評價數)
 ```
 
-這與列表的「最常抽中」排序不同，後者只看抽選次數。
+- 修正評分把每家店當作多了 3 則全站平均分的評價，評價很少的店不會只靠一則 5 星就名列前茅。
+- 近期評論數是最近 15 天內送出或更新評價的次數。同一人對同一家店，每週（週一 0:00 起算）最多計入 3 次；超過後仍可更新，評分照常採用，但不計入近期評論數，並會提示使用者。每家店分開計算。
+- 同分時評價多的在前。
 
 ### F5 餐廳詳情
 
@@ -178,7 +182,7 @@ tests/                      自動化測試
 ### F6 評價與按讚
 
 - 星等 1–5 的整數，評論選填，最多 500 字。
-- 每位使用者對每家餐廳只有一則評價，表單會帶入原本內容，再次送出會覆蓋內容與時間。
+- 每位使用者對每家餐廳只有一則評價，表單會帶入原本內容，再次送出會覆蓋內容與時間。評分或評論有改變才能更新，否則按鈕無法按下，伺服器也會拒絕（400）。
 - 平均評分為算術平均，取到小數點後 1 位。
 - 評價可依最新或最多讚排序，每頁 10 則。
 - 每人對每則評價最多一個讚，再按一次取消。目前可以對自己的評價按讚。
@@ -294,6 +298,7 @@ erDiagram
 | `users` | `id`, `google_id`, `username`, `password` | `google_id` 與 `username` 各自唯一；`password` 為舊版欄位，已不使用 |
 | `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type` | `name` 必填；`picks` 預設 0 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
+| `review_events` | `user_id`, `restaurant_id`, `created_at` | 每次計入近期評論數的評論；隨使用者刪除 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
 | `group_items` | `group_id`, `restaurant_id` | 複合主鍵；隨群組刪除 |
@@ -427,8 +432,8 @@ python app.py
 |---|---|---|---|
 | 1 | 5 筆餐廳沒有價格區間 | 不受預算篩選影響，任何預算下都會出現 | 調查後補進 CSV |
 | 2 | 營業中的判斷不考慮國定假日與寒暑假；臨時停業以每週抓取的公告為準 | 這些日子可能把沒開的店顯示為營業中 | 加入假日行事曆 |
-| 3 | 抽選不需登入，也沒有頻率限制 | 排行榜可被灌票 | 限制頻率或改為登入後計入 |
-| 4 | 排行榜沒有最低評價數 | 只有一則 5 星評價也會名列前茅 | 設定門檻 |
+| 3 | 抽選不需登入，也沒有頻率限制 | 列表的「最常抽中」排序可被灌票，不影響人氣餐廳 | 限制頻率或改為登入後計入 |
+| 4 | 一個人仍可用多個 Google 帳號評價 | 可能影響評分與近期評論數 | 限制新帳號的權重，或人工檢查 |
 | 5 | git 歷史中仍有舊的 `the.db`，內含測試帳號與密碼雜湊 | 公開的版本庫仍可取得 | 不再使用那些密碼；必要時清除歷史 |
 | 6 | 以 `app.py` 執行且未設定 `SECRET_KEY` 時使用公開的預設值 | 只適合本機開發 | Workers 版未設定時會拒絕服務 |
 | 7 | Workers 免費方案每次請求限 10 毫秒運算時間，正式環境實測多數頁面為 15–33 毫秒 | 目前請求都成功，但之後可能被擋下 | 精簡運算，或改用付費方案 |

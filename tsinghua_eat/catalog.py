@@ -1,4 +1,4 @@
-"""餐廳資料：從 CSV 同步、查詢、篩選、排序、分頁、排行榜。"""
+"""餐廳資料：從 CSV 同步、查詢、篩選、排序、分頁。"""
 import csv
 import re
 from dataclasses import dataclass, field, fields, replace
@@ -456,9 +456,3 @@ def sort_restaurants(restaurants, sort):
         "popular": lambda r: -r.picks,
     }
     return sorted(restaurants, key=keys[sort]) if sort in keys else restaurants
-
-
-def leaderboard(restaurants, size=5):
-    """平均評分 × 10 + 抽選次數；還沒有評分也沒被抽過的餐廳不列入。"""
-    ranked = [r for r in restaurants if r.avg_rating or r.picks]
-    return sorted(ranked, key=lambda r: -((r.avg_rating or 0) * 10 + r.picks))[:size]

@@ -64,7 +64,8 @@ uv run pywrangler d1 execute tsinghua-eat --remote --file=build/hours.sql
 | `app.py` | 啟動入口 |
 | `tsinghua_eat/routes.py` | 路由 |
 | `tsinghua_eat/views.py` | 畫面元件，以 [htpy](https://htpy.dev) 用 Python 產生 HTML |
-| `tsinghua_eat/catalog.py` | 餐廳資料、篩選、排序、排行榜 |
+| `tsinghua_eat/catalog.py` | 餐廳資料、篩選、排序 |
+| `tsinghua_eat/ranking.py` | 人氣餐廳的計分 |
 | `tsinghua_eat/wheel.py` | 轉盤抽選 |
 | `tsinghua_eat/weights.py` | 抽選權重公式 |
 | `tsinghua_eat/places.py` | 建築座標（© OpenStreetMap 貢獻者）與距離計算 |

@@ -52,6 +52,14 @@ document.addEventListener('click', async e => {
     }
 });
 
+// 更新評價：評分或評論有改變才能送出
+document.addEventListener('input', e => {
+    const form = e.target.closest('[data-needs-change]');
+    if (!form) return;
+    form.querySelector('button').disabled = [...form.querySelectorAll('input, textarea')]
+        .every(field => field.value.trim() === field.defaultValue.trim());
+});
+
 document.addEventListener('input', e => {
     const label = document.getElementById(e.target.dataset.output);
     if (!label) return;

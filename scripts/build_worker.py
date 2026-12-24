@@ -43,7 +43,7 @@ def build(target=WORKER / "build"):
     shutil.copytree(ROOT / "tsinghua_eat", target / "src" / "tsinghua_eat", ignore=ignore)
     shutil.copy2(WORKER / "worker.py", target / "src" / "worker.py")
     shutil.copytree(ROOT / "static", target / "public" / "static")
-    sql = db.SCHEMA + db.INDEXES + seed_sql(ROOT / "data" / "restaurants.csv")
+    sql = db.SCHEMA + db.INDEXES + db.BACKFILL + seed_sql(ROOT / "data" / "restaurants.csv")
     (target / "d1.sql").write_text(sql, encoding="utf-8", newline="\n")
 
 
