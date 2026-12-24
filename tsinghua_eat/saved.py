@@ -21,23 +21,31 @@ class SavedFilter:
         return group.id == (self.filters.exclude if group.is_exclude else self.filters.group)
 
 
-def _load(row):
+def decode(row):
     filters = catalog.Filters.from_args(MultiDict(parse_qsl(row["query"])))
     exclude = filters.exclude if row["exclude_id"] is None else row["exclude_id"]
-    return SavedFilter(row["id"], row["name"], replace(filters, group=row["group_id"], exclude=exclude))
+    return replace(filters, group=row["group_id"], exclude=exclude)
 
 
-def _columns(name, filters, groups):
-    """檢查名稱，並轉成 (name, query, group_id, exclude_id)。只接受使用者自己的群組。"""
-    name = name.strip()
-    if not 1 <= len(name) <= 40:
-        raise UserError("條件名稱要 1–40 字")
+def encode(filters, groups):
+    """轉成 (query, group_id, exclude_id)。只接受使用者自己的群組。"""
     pairs = filters.pairs(skip=NOT_STORED)
     group = next((g.id for g in groups if g.id == filters.group and not g.is_exclude), None)
     excluded = catalog.excluded_group(filters, groups)
     if filters.exclude == 0:
         pairs.append(("exclude", 0))  # 使用者選了「無」，與沒有設定不同
-    return name, urlencode(pairs), group, excluded.id if excluded else None
+    return urlencode(pairs), group, excluded.id if excluded else None
+
+
+def _load(row):
+    return SavedFilter(row["id"], row["name"], decode(row))
+
+
+def _columns(name, filters, groups):
+    name = name.strip()
+    if not 1 <= len(name) <= 40:
+        raise UserError("條件名稱要 1–40 字")
+    return name, *encode(filters, groups)
 
 
 def all_for(user_id):

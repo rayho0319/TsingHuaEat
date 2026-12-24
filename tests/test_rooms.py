@@ -1,0 +1,227 @@
+"""一起選的房間。使用者 1 是房主，2、3 是成員；群組 1、2 屬於使用者 1，3、4 屬於 2。"""
+import re
+from datetime import datetime, timedelta
+
+import pytest
+from conftest import HTMX, sign_up
+from fakes import google_login
+from test_app import picks, toast
+
+from tsinghua_eat import catalog, hours, rooms, weights
+
+
+@pytest.fixture
+def host(app):
+    return sign_up(app, "房主")
+
+
+@pytest.fixture
+def guest(app, host):
+    return sign_up(app, "客人")
+
+
+@pytest.fixture
+def room(host):
+    """房間的網址。"""
+    return host.post("/rooms", headers=HTMX).headers["HX-Redirect"]
+
+
+@pytest.fixture
+def joined(room, guest):
+    assert guest.post(room + "/join", headers=HTMX).headers["HX-Redirect"] == room
+    return room
+
+
+def choose(client, room, **conditions):
+    data = {"budget": "300", "waiting": "3", "lightness": "1", "group": "", "exclude": "0"} | conditions
+    response = client.post(room + "/filters", headers=HTMX, data=data)
+    assert response.status_code == 200
+    return response.text
+
+
+def votes(page, name):
+    return [int(n) for n in re.findall(rf'id="n-{name}-\d"[^>]*>(\d+)<', page)]
+
+
+def drawable(page):
+    return int(re.search(r"合併後可以抽 <b>(\d+)", page)[1])
+
+
+def version(page):
+    return re.search(r'name="version" value="(\d+)"', page)[1]
+
+
+def test_only_rooms_use_the_new_interface(host, joined):
+    for path in ("/", "/restaurants"):
+        assert 'class="votes' not in host.get(path).text
+    page = host.get(joined).text
+    assert "房主</span>的房間" in page and "成員（2）" in page and "openExternalBrowser=1" in page
+
+
+def test_joining_needs_login_and_returns_to_the_room(app, client, room):
+    page = client.get(room + "?openExternalBrowser=1").text
+    assert "登入後就能加入" in page and "成員" not in page
+    assert client.post(room + "/join", headers=HTMX).status_code == 401
+    sign_up(app, "新人")
+    response = google_login(client, "新人", page=f"http://localhost{room}?openExternalBrowser=1")
+    assert response.headers["Location"].startswith(room)
+    assert "加入房間" in client.get(room).text
+
+
+def test_only_one_open_room_per_host(host, room):
+    assert host.post("/rooms", headers=HTMX).headers["HX-Redirect"] == room
+    assert "回到房間" in host.get("/rooms").text and ">開房間<" not in host.get("/rooms").text
+
+
+def test_choices_add_up(host, guest, joined):
+    choose(host, joined, budget="200", waiting="2", lightness="0", area=["水木", "小吃部"], open="1")
+    page = choose(guest, joined, budget="120", waiting="0", area="水木", category="麵食")
+    assert votes(page, "area") == [1, 2, 0, 0] and votes(page, "category") == [1, 0, 0, 0]
+    assert votes(page, "open") == [1]
+    assert "<strong>$120</strong>（客人）" in page
+
+
+def test_waiting_adds_up_as_a_prefix(host, guest, joined, app):
+    with app.app_context():
+        from tsinghua_eat import db
+
+        with db.get() as c:
+            c.execute("UPDATE restaurants SET waiting = '中', lightness = '輕'")
+    choose(host, joined, waiting="2", lightness="0")
+    page = choose(guest, joined, waiting="0")
+    assert votes(page, "waiting") == [2, 1, 1, 0]
+    assert votes(page, "lightness") == [1, 1, 0]
+
+
+def test_everyones_exclusions_apply_and_candidates_get_votes(host, guest, joined):
+    host.post("/groups/2/restaurants/2", headers=HTMX)
+    guest.post("/groups/4/restaurants/3", headers=HTMX)
+    guest.post("/groups/3/restaurants/4", headers=HTMX)
+    choose(host, joined, exclude="2")
+    page = choose(guest, joined, exclude="4")
+    assert drawable(page) == 43 and "共跳過 2 家" in page
+    assert drawable(choose(guest, joined, exclude="4", group="3")) == 1  # 只有一家得票
+    # 別人的群組不會生效
+    assert drawable(choose(guest, joined, exclude="4", group="1")) == 43
+
+
+def test_default_exclude_group_applies_after_joining(host, guest, room):
+    guest.post("/groups/4/restaurants/3", headers=HTMX)
+    guest.post(room + "/join", headers=HTMX)
+    assert "共跳過 1 家" in guest.get(room).text
+
+
+def test_weight_follows_votes(app):
+    with app.app_context():
+        shops = catalog.all_restaurants()
+    people = [
+        rooms.Member(1, "a", catalog.Filters(budget=300, areas=("水木",)), None, frozenset()),
+        rooms.Member(2, "b", catalog.Filters(budget=300, areas=("水木",), categories=("麵食",)), None, frozenset()),
+    ]
+    options, asked = rooms.candidates(shops, people)
+    by_votes = dict((votes, r) for r, votes in options)
+    assert asked == 3 and sorted(by_votes) == [1, 2, 3]
+    assert by_votes[3].area_group == "水木" and by_votes[3].category == "麵食"
+    # 只有一個人時，與一般抽選的比例相同
+    assert weights.room_weight(2, 1) / weights.room_weight(1, 1) == weights.weight({"a": True, "b": True})
+    assert weights.room_weight(4, 2) == weights.room_weight(2, 1)
+
+
+def test_polling_only_answers_when_something_changed(host, guest, joined):
+    current = version(host.get(joined).text)
+    live = f"{joined}/live?spins=0&version="
+    assert host.get(live + current).status_code == 204
+    choose(guest, joined, area="水木")
+    response = host.get(live + current)
+    assert response.status_code == 200 and votes(response.text, "area") == [0, 1, 0, 0]
+    assert 'id="roomFilters"' not in response.text  # 不覆蓋正在操作的欄位
+    assert "wheel" not in response.text
+
+
+def test_host_draws_and_everyone_sees_the_same_wheel(app, host, guest, joined):
+    assert guest.post(joined + "/draw", headers=HTMX).status_code == 403
+    mine = host.post(joined + "/draw", headers=HTMX, data={"spins": "0"}).text
+    theirs = guest.get(joined + "/live?version=1&spins=0").text
+    wheel = re.compile(r'<div class="wheel" style="[^"]+">.*?</div>', re.S)
+    assert wheel.search(mine)[0] == wheel.search(theirs)[0]
+    assert "再抽一次" in mine and "再抽一次" not in theirs
+    assert picks(app) == 1
+    # 已經播放過的不再播放
+    assert "wheel-frame" not in guest.get(joined + "/live?version=1&spins=1").text
+    assert "上次抽到" in guest.get(joined).text
+
+
+def test_draw_without_candidates(app, host, room):
+    choose(host, room, group="1")
+    response = host.post(room + "/draw", headers=HTMX)
+    assert response.status_code == 404 and "沒有符合大家條件" in toast(response)
+    page = host.get(room).text
+    assert "沒有店符合大家的條件" in page and picks(app) == 0
+    assert not re.search(r">0<(section|p|/section|/a)", page)  # 沒有內容時不留下多餘的 0
+
+
+def test_kicked_member_cannot_come_back(host, guest, joined):
+    assert guest.delete(joined + "/members/1", headers=HTMX).status_code == 403
+    assert host.delete(joined + "/members/1", headers=HTMX).status_code == 400
+    choose(guest, joined, budget="50")
+    page = host.delete(joined + "/members/2", headers=HTMX).text
+    assert "成員（1）" in page and "$300" in page  # 條件一起移除
+    assert guest.get(joined + "/live?version=1").headers["HX-Redirect"] == "/rooms"
+    assert "被移出房間" in guest.get("/rooms").text
+    assert "無法加入" in guest.get(joined).text
+    assert guest.post(joined + "/join", headers=HTMX).status_code == 403
+    for path in ("/filters", "/draw"):
+        assert guest.post(joined + path, headers=HTMX).status_code == 403
+
+
+def test_leaving_and_closing(host, guest, joined):
+    guest.delete(joined, headers=HTMX)
+    assert "成員（1）" in host.get(joined).text
+    guest.post(joined + "/join", headers=HTMX)
+    host.delete(joined, headers=HTMX)
+    assert guest.get(joined).status_code == 404
+    assert guest.get(joined + "/live?version=1").headers["HX-Redirect"] == "/rooms"
+
+
+def test_link_expires(host, guest, joined, monkeypatch):
+    later = datetime.now() + timedelta(days=2)
+    monkeypatch.setattr(hours, "now", lambda: later)
+    page = guest.get(joined)
+    assert page.status_code == 404 and "找不到房間" in page.text
+    assert guest.post(joined + "/filters", headers=HTMX).status_code == 404
+    assert "目前沒有房間" in host.get("/rooms").text
+    assert host.post("/rooms", headers=HTMX).headers["HX-Redirect"] != joined
+
+
+def test_inviting_friends(host, guest, room):
+    assert host.post(room + "/invites/2", headers=HTMX).status_code == 403  # 還不是好友
+    host.post("/friends/2", headers=HTMX)
+    guest.post("/friends/1", headers=HTMX)
+    assert "客人" in host.get(room + "/friends").text
+    assert host.post(room + "/invites/2", headers=HTMX).text == "已邀請"
+    assert "已邀請" in host.get(room + "/friends").text
+    assert "1 個新邀請" in guest.get("/").text and "收到的邀請" in guest.get("/rooms").text
+    guest.post(room + "/join", headers=HTMX)
+    assert "新邀請" not in guest.get("/").text and "已在房間" in host.get(room + "/friends").text
+    # 房主再次邀請被移出的人，對方就能回來
+    host.delete(room + "/members/2", headers=HTMX)
+    host.post(room + "/invites/2", headers=HTMX)
+    assert guest.post(room + "/join", headers=HTMX).status_code == 200
+    guest.delete(room, headers=HTMX)
+    host.post(room + "/invites/2", headers=HTMX)
+    guest.delete(room + "/invites", headers=HTMX)
+    assert "收到的邀請" not in guest.get("/rooms").text
+
+
+def test_room_is_hidden_from_outsiders(app, host, guest, joined):
+    outsider = sign_up(app, "路人")
+    for path in ("/qr", "/friends"):
+        assert outsider.get(joined + path).status_code == 403
+        assert host.get(joined + path).status_code == 200
+    assert "客人" not in outsider.get(joined).text
+
+
+def test_room_size_is_limited(app, host, guest, joined, monkeypatch):
+    monkeypatch.setattr(rooms, "MAX_MEMBERS", 2)
+    response = sign_up(app, "第三人").post(joined + "/join", headers=HTMX)
+    assert response.status_code == 400 and "已滿" in toast(response)

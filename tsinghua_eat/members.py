@@ -20,7 +20,16 @@ class UserError(Exception):
 
 
 def find_user(user_id):
-    return db.get().execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+    """使用者與待回覆的邀請數，邀請數會顯示在主選單上。"""
+    return db.get().execute(
+        """SELECT id, username,
+                  (SELECT COUNT(*) FROM room_invites i JOIN rooms r ON r.id = i.room_id
+                   WHERE i.user_id = users.id AND r.expires_at > ?) AS room_invites,
+                  (SELECT COUNT(*) FROM friendships
+                   WHERE users.id IN (low_id, high_id) AND requested_by != users.id AND NOT accepted) AS friend_requests
+           FROM users WHERE id = ?""",
+        (hours.now().strftime("%Y-%m-%d %H:%M"), user_id),
+    ).fetchone()
 
 
 def find_google_user(google_id):
@@ -29,10 +38,22 @@ def find_google_user(google_id):
     return row["id"] if row else None
 
 
-def register(google_id, username):
+def _nickname(username):
     username = " ".join(username.split())
     if not 2 <= len(username) <= 20 or not username.isprintable():
         raise UserError("暱稱要 2–20 字，請修改後再試")
+    return username
+
+
+def rename_user(user_id, username):
+    username = _nickname(username)
+    with db.get() as c:
+        if not c.execute("UPDATE OR IGNORE users SET username = ? WHERE id = ?", (username, user_id)).rowcount:
+            raise UserError("這個暱稱已被使用，請換一個")
+
+
+def register(google_id, username):
+    username = _nickname(username)
     with db.get() as c:
         # password 是舊版欄位；舊資料庫規定不可空白，所以填入空字串
         added = c.execute(

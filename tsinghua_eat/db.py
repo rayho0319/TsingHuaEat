@@ -56,6 +56,36 @@ CREATE TABLE IF NOT EXISTS saved_filters(
     exclude_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
     UNIQUE(user_id, name)
 );
+CREATE TABLE IF NOT EXISTS friendships(
+    low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,  -- 兩人中較小的 ID
+    high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    requested_by INTEGER NOT NULL,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(low_id, high_id)
+);
+CREATE TABLE IF NOT EXISTS rooms(
+    id INTEGER PRIMARY KEY,
+    token TEXT UNIQUE NOT NULL,
+    host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    spins INTEGER NOT NULL DEFAULT 0,
+    result TEXT  -- 最近一次抽選的轉盤（JSON）
+);
+CREATE TABLE IF NOT EXISTS room_members(
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    query TEXT NOT NULL,  -- 條件，格式與 saved_filters 相同
+    group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+    exclude_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+    kicked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(room_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS room_invites(
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY(room_id, user_id)
+);
 """
 INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);\n"
 

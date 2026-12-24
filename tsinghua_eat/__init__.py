@@ -4,7 +4,7 @@ from pathlib import Path
 
 from flask import Flask
 
-from . import catalog, db, google, routes
+from . import catalog, db, google, room_routes, routes  # noqa: F401  room_routes 會把房間的路由加進 routes.bp
 
 ROOT = Path(__file__).resolve().parent.parent
 

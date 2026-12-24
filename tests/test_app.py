@@ -22,7 +22,7 @@ def picks(app):
 
 
 def test_pages_render(client):
-    for path in ("/", "/restaurants", "/account", "/restaurants/1", "/privacy"):
+    for path in ("/", "/restaurants", "/rooms", "/account", "/restaurants/1", "/privacy"):
         assert client.get(path).status_code == 200, path
 
 

@@ -22,12 +22,34 @@ document.addEventListener('failure', e => {
     e.target.querySelector('input:not([type=range]), textarea')?.focus();
 });
 document.addEventListener('close-modal', () => modal.close());
-document.addEventListener('htmx:sendError', () => showToast('連線失敗，請稍後再試'));
+document.addEventListener('htmx:sendError', e => {
+    // 房間的定時同步失敗時不提示，下次會再試
+    if (!e.detail.requestConfig?.path.endsWith('/live')) showToast('連線失敗，請稍後再試');
+});
 
-document.addEventListener('htmx:afterSwap', e => {
+function openModal(e) {
     if (e.detail.target.id !== 'modalBody') return;
     if (!modal.open) modal.showModal();
     modal.scrollTop = 0;
+}
+document.addEventListener('htmx:afterSwap', openModal);
+document.addEventListener('htmx:oobAfterSwap', openModal); // 房間的轉盤由同步片段帶入
+
+// 分享房間連結：支援的裝置開啟系統分享選單，其他用複製
+for (const button of document.querySelectorAll('[data-share]')) button.hidden = !navigator.share;
+document.addEventListener('click', async e => {
+    const button = e.target.closest('[data-share], [data-copy]');
+    if (!button) return;
+    try {
+        if (button.dataset.share) {
+            await navigator.share({ title: '清華吃', text: '一起選等一下要吃什麼', url: button.dataset.share });
+        } else {
+            await navigator.clipboard.writeText(button.dataset.copy);
+            showToast('連結已複製');
+        }
+    } catch (error) {
+        if (error.name !== 'AbortError') showToast('無法使用，請改用 QR Code 或邀請好友');
+    }
 });
 
 document.addEventListener('input', e => {

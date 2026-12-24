@@ -29,3 +29,8 @@ def distance_factors(distances):
     known = [1 / (1 + d / HALF_DISTANCE) for d in distances if d is not None]
     average = sum(known) / len(known) if known else 1
     return [average if d is None else 1 / (1 + d / HALF_DISTANCE) for d in distances]
+
+
+def room_weight(votes, people):
+    """房間抽選：以平均每人符合的條件數計算，只有一個人時與 weight 的比例相同。"""
+    return BASE ** (votes / people)
