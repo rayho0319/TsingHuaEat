@@ -7,3 +7,8 @@ __pycache__/
 
 # Database backups
 *.db.backup
+# Local database (created on first run)
+*.db
+
+# Test cache
+.pytest_cache/

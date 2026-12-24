@@ -1,0 +1,131 @@
+import random
+from collections import Counter
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from tsinghua_eat import catalog, db, wheel
+from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
+from tsinghua_eat.members import Group
+
+
+def shop(id, **changes):
+    values = dict(
+        name=f"店{id}", category="飯類", area="小吃部", description="", picks=0,
+        price_min=80, price_max=120, avg_rating=None, review_count=0,
+    )
+    return Restaurant(id=id, **(values | changes))
+
+
+def ids(restaurants):
+    return [r.id for r in restaurants]
+
+
+def test_csv_is_loaded(app):
+    with app.app_context():
+        shops = catalog.all_restaurants()
+    assert len(shops) == 45
+    assert sum(r.has_price for r in shops) == 40
+    assert {r.category for r in shops} <= set(catalog.CATEGORIES)
+
+
+def test_sync_updates_prices_but_keeps_ids_and_picks(app, tmp_path):
+    path = tmp_path / "new.csv"
+    path.write_text(
+        "name,area,category,price_min,price_max,description\n7-ELEVEN,小吃部,速食,10,20,新描述\n", encoding="utf-8"
+    )
+    with app.app_context():
+        before = catalog.find(1)
+        wheel.record_pick(1)
+        catalog.sync_from_csv(path)
+        after = catalog.find(1)
+        assert len(catalog.all_restaurants()) == 45
+        assert catalog.find(41).price_min == 50  # 同名但不同區域的分店不受影響
+    assert before.name == after.name == "7-ELEVEN"
+    assert (after.price_min, after.price_max, after.picks) == (10, 20, 1)
+
+
+def test_old_database_is_upgraded(tmp_path):
+    import sqlite3
+
+    from tsinghua_eat import create_app
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as c:
+        c.execute(
+            """CREATE TABLE restaurants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT, price INTEGER,
+               area TEXT, description TEXT, demo INTEGER DEFAULT 0, picks INTEGER DEFAULT 0)"""
+        )
+        c.execute("INSERT INTO restaurants(id, name, area, picks) VALUES(7, '麥當勞', '小吃部', 3)")
+    with create_app(path).app_context():
+        shop = catalog.find(7)
+        assert (shop.price_min, shop.picks) == (50, 3)
+        assert len(db.get().execute("SELECT * FROM restaurants").fetchall()) == 45
+
+
+def test_budget_uses_lowest_price_and_keeps_unpriced():
+    shops = [shop(1, price_min=100), shop(2, price_min=101), shop(3, price_min=None, price_max=None)]
+    assert ids(apply_filters(shops, Filters(budget=100))) == [1, 3]
+
+
+def test_area_and_category_are_combined_with_and():
+    shops = [shop(1, category="麵食"), shop(2), shop(3, category="麵食", area="風雲2樓")]
+    assert ids(apply_filters(shops, Filters(areas=("小吃部",), categories=("麵食",)))) == [1]
+    assert ids(apply_filters(shops, Filters(areas=("小吃部", "風雲樓"), categories=("麵食",)))) == [1, 3]
+
+
+def test_groups_include_and_exclude():
+    shops = [shop(1), shop(2), shop(3)]
+    groups = [Group(1, "愛", "include", frozenset({1, 2})), Group(2, "不吃", "exclude", frozenset({2}))]
+    assert ids(apply_filters(shops, Filters(), groups)) == [1, 3]
+    assert ids(apply_filters(shops, Filters(group=1), groups)) == [1]
+    assert ids(apply_filters(shops, Filters(group=1, exclude=False), groups)) == [1, 2]
+
+
+def test_search_ignores_case_and_can_be_disabled():
+    shops = [shop(1, name="Touch Cafe"), shop(2)]
+    assert ids(apply_filters(shops, Filters(search="cafe"))) == [1]
+    assert ids(apply_filters(shops, Filters(search="cafe"), use_search=False)) == [1, 2]
+
+
+@pytest.mark.parametrize("sort, expected", [("price", [2, 1, 3]), ("rating", [3, 1, 2]), ("popular", [1, 2, 3])])
+def test_sorting(sort, expected):
+    shops = [
+        shop(1, price_min=90, avg_rating=3, picks=9),
+        shop(2, price_min=50, picks=2),
+        shop(3, price_min=None, avg_rating=5, picks=1),
+    ]
+    assert ids(catalog.sort_restaurants(shops, sort)) == expected
+
+
+def test_filters_round_trip_and_reject_bad_values():
+    from urllib.parse import parse_qsl
+
+    filters = Filters(budget=90, areas=("小吃部", "其他"), exclude=False, search="麵 &", page=2)
+    assert Filters.from_args(MultiDict(parse_qsl(filters.query()[1:]))) == filters
+    bad = MultiDict({"budget": "abc", "sort": "x", "page_size": "7", "page": "-3", "area": "火星"})
+    assert Filters.from_args(bad) == Filters()
+
+
+def test_pagination_clamps_page_number():
+    page = catalog.paginate(list(range(13)), 99, 6)
+    assert (page.items, page.number, page.total_pages) == ([12], 3, 3)
+    assert catalog.paginate([], 1, 6).total_pages == 1
+
+
+def test_wheel_pointer_lands_on_winner():
+    rng = random.Random(1)
+    for size in (2, 3, 8, 20):
+        for _ in range(200):
+            spin = wheel.spin([shop(i) for i in range(size)], rng)
+            assert len(spin.items) == wheel.SLICES
+            landed = int((-spin.rotation % 360) // wheel.SLICE_ANGLE)
+            assert spin.items[landed].id == spin.winner.id
+
+
+def test_wheel_is_fair_and_handles_small_lists():
+    rng = random.Random(2)
+    counts = Counter(wheel.spin([shop(i) for i in range(4)], rng).winner.id for _ in range(4000))
+    assert all(850 < n < 1150 for n in counts.values())
+    assert wheel.spin([]) is None
+    assert wheel.spin([shop(1)]).items == []

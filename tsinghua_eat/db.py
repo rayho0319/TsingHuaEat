@@ -1,0 +1,72 @@
+"""SQLite 連線與資料表。"""
+import sqlite3
+
+from flask import current_app, g
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+    id INTEGER PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS restaurants(
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT,
+    area TEXT,
+    description TEXT,
+    picks INTEGER DEFAULT 0,
+    price_min INTEGER,
+    price_max INTEGER
+);
+CREATE TABLE IF NOT EXISTS reviews(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
+    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+    comment TEXT,
+    created_at TEXT,
+    UNIQUE(user_id, restaurant_id)
+);
+CREATE TABLE IF NOT EXISTS review_likes(
+    review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY(review_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS groups(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'include'
+);
+CREATE TABLE IF NOT EXISTS group_items(
+    group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
+    PRIMARY KEY(group_id, restaurant_id)
+);
+"""
+
+
+def get():
+    """取得這次請求共用的連線。寫入時請用 `with get() as c:` 以自動提交。"""
+    if "db" not in g:
+        g.db = sqlite3.connect(current_app.config["DATABASE"])
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+
+def close(_error=None):
+    connection = g.pop("db", None)
+    if connection is not None:
+        connection.close()
+
+
+def init():
+    with get() as c:
+        c.executescript(SCHEMA)
+        # 舊版資料庫可能沒有價格區間欄位
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(restaurants)")}
+        for column in ("price_min", "price_max"):
+            if column not in columns:
+                c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} INTEGER")
