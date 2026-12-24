@@ -31,7 +31,7 @@ def page(tab, filters, user, content, message=None):
             meta(charset="utf-8"),
             meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
             meta(name="theme-color", content="#fdeff0"),
-            title["清華吃：今天吃什麼？"],
+            title["清華吃：欸，等一下要吃什麼？"],
             link(rel="stylesheet", href=url_for("static", filename="style.css")),
             script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
             script(src=url_for("static", filename="app.js"), defer=True),
@@ -122,8 +122,8 @@ def home_page(filters, groups, known, drawable, exact, top):
         section(".picker")[
             div(".wrap.picker-grid")[
                 div(".pitch")[
-                    h1["今天吃什麼？"],
-                    p["設好條件，讓轉盤替你決定。"],
+                    h1["欸，", span["等一下要吃什麼？"]],
+                    p["設好條件，", span["讓轉盤替你決定。"]],
                     pick_actions(filters, drawable, exact),
                 ],
                 form(
@@ -165,7 +165,7 @@ def pick_actions(filters, drawable, exact):
         and button(".quiet", type="submit", form="filters")[
             f"看這 {exact} 家" if exact == drawable else f"看完全符合的 {exact} 家"
         ],
-        exact != drawable and p(".pick-hint")["符合越多條件的店，越容易抽中。"],
+        exact != drawable and p(".pick-hint")["符合越多條件的店，", span["越容易抽中。"]],
     ]
 
 

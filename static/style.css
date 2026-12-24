@@ -20,7 +20,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { scroll-padding: 80px 0 calc(var(--nav-height) + 20px); -webkit-text-size-adjust: 100%; }
-body { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); background: var(--page); color: var(--ink); font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif; line-height: 1.6; }
+body { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); background: var(--page); color: var(--ink); font-family: 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', system-ui, sans-serif; line-height: 1.6; }
 main { flex: 1; }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { color: var(--red); }
@@ -88,7 +88,9 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 
 /* ---- 首頁：抽選工具 ---- */
 .picker-grid { display: grid; gap: 24px; padding-block: 24px 32px; }
-.pitch h1 { font-size: clamp(42px, 13.5vw, 60px); line-height: 1.08; }
+/* 標題像招牌一樣加紅框；字級讓「等一下要吃什麼？」剛好放得進一行 */
+.pitch h1 { width: fit-content; padding: 12px 6px 14px 12px; border: 2px solid var(--red); font-size: clamp(30px, 9.5vw, 60px); line-height: 1.2; letter-spacing: .06em; }
+.pitch span { display: inline-block; } /* 只在逗號後換行 */
 .pitch > p { margin-top: 12px; font-size: 17px; }
 #pickActions { display: flex; flex-wrap: wrap; gap: 10px; min-height: 58px; margin-top: 22px; }
 .pitch .pick { min-height: 58px; padding: 10px 26px; font-size: 20px; }
@@ -280,13 +282,10 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .chip { min-height: 38px; }
 }
 
-/* ---- 1120px 以上：首頁直式標題與條件並排 ---- */
+/* ---- 1120px 以上：首頁標題與條件並排 ---- */
 @media (min-width: 1120px) {
-    .picker-grid { grid-template-columns: minmax(0, 1fr) 680px; gap: 40px; align-items: center; }
-    .pitch { display: grid; grid-template-columns: auto 1fr; gap: 0 24px; align-content: center; }
-    .pitch h1 { grid-row: 1 / 3; padding: 16px 12px; border: 2px solid var(--red); writing-mode: vertical-rl; font-size: 68px; letter-spacing: .06em; }
-    .pitch > p { align-self: end; }
-    #pickActions { flex-direction: column; align-items: flex-start; }
+    .picker-grid { grid-template-columns: minmax(0, 1fr) 600px; gap: 40px; align-items: center; }
+    .pitch h1 { padding: 16px 12px 18px 18px; font-size: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

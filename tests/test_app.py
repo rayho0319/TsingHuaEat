@@ -129,7 +129,7 @@ def test_pick_button_counts_partial_matches(client):
     assert "從 45 家抽一家" in page and "看這 45 家" in page
     # 沒有完全符合的店，但符合其中一項的仍可抽
     page = client.get("/?applied=1&budget=50&area=風雲樓&category=麵食").text
-    assert "符合越多條件的店，越容易抽中" in page and "完全符合" not in page
+    assert "越容易抽中。" in page and "完全符合" not in page
     page = client.post("/pick?applied=1&budget=50&area=風雲樓&category=麵食", headers=HTMX).text
     assert "符合 2 項條件中的 1 項" in page
 
