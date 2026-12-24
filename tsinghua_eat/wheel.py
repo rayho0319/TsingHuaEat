@@ -1,26 +1,44 @@
 """轉盤抽選：由伺服器決定結果，瀏覽器只播放 CSS 動畫。"""
+import math
 import random
 from dataclasses import dataclass
 
 from . import db
 
-MAX_SLICES = 8
 FULL_TURNS = 5
+MAX_RATIO = 4  # 最大格最多是最小格的幾倍，避免機率低的店窄到看不見
+
+
+@dataclass(frozen=True)
+class Slice:
+    restaurant: object
+    start: float  # 從正上方順時針算起的角度
+    angle: float
+
+    @property
+    def middle(self):
+        return self.start + self.angle / 2
 
 
 @dataclass(frozen=True)
 class Spin:
     winner: object
-    items: list  # 每格一家，不重複；只有一家可顯示時為空，不顯示轉盤
+    slices: list  # 每家候選餐廳一格；只有一家時為空，不顯示轉盤
     rotation: float = 0
-
-    @property
-    def slice_angle(self):
-        return 360 / len(self.items)
 
 
 # 使用系統亂數：Workers 會保存啟動時的狀態，一般亂數可能每次都從同一個起點開始
 RANDOM = random.SystemRandom()
+
+
+def slice_sizes(weights):
+    """把權重轉成格子的相對大小：權重越高格子越大，但差距比實際機率小。
+
+    大小 = 權重 ** 次方。次方是 1/2；差距會超過 MAX_RATIO 時再調低，順序與漸進關係不變。
+    """
+    spread = math.log(max(weights) / min(weights))
+    power = min(1 / 2, math.log(MAX_RATIO) / spread) if spread else 1
+    return [weight**power for weight in weights]
 
 
 def spin(weighted, rng=RANDOM):
@@ -28,22 +46,21 @@ def spin(weighted, rng=RANDOM):
     if not weighted:
         return None
     winner = rng.choices([r for r, _ in weighted], [w for _, w in weighted])[0]
-
-    # 格數等於家數；同名分店只放一格，中選的優先
-    # 其餘格子也依權重挑選，越符合條件的店越常出現在轉盤上
-    shuffled = sorted(weighted, key=lambda pair: rng.random() ** (1 / pair[1]))
-    others = {r.name: r for r, _ in reversed(shuffled) if r.name != winner.name}
-    if not others:
+    if len(weighted) == 1:
         return Spin(winner, [])
-    items = [winner, *others.values()][:MAX_SLICES]
-    rng.shuffle(items)
 
-    index = items.index(winner)
-    slice_angle = 360 / len(items)
-    # 指針停在該格內的隨機位置，略為避開邊線
-    offset = (rng.random() - 0.5) * (slice_angle - 1)
-    rotation = 360 * FULL_TURNS - (index + 0.5) * slice_angle + offset
-    return Spin(winner, items, round(rotation, 2))
+    shuffled = rng.sample(weighted, len(weighted))
+    sizes = slice_sizes([w for _, w in shuffled])
+    total = sum(sizes)
+    slices, start = [], 0
+    for (restaurant, _), size in zip(shuffled, sizes):
+        slices.append(Slice(restaurant, start, 360 * size / total))
+        start += slices[-1].angle
+
+    target = next(s for s in slices if s.restaurant is winner)
+    # 指針停在該格內的隨機位置，避開兩側邊線
+    stop = target.start + target.angle * rng.uniform(0.15, 0.85)
+    return Spin(winner, slices, round(360 * FULL_TURNS - stop, 2))
 
 
 def record_pick(restaurant_id):

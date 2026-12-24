@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from tsinghua_eat import catalog, db, hours, members, places, weights, wheel
+from tsinghua_eat import catalog, db, hours, members, places, views, weights, wheel
 from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
 from tsinghua_eat.members import Group
 
@@ -131,15 +131,23 @@ def test_pagination_clamps_page_number():
     assert catalog.paginate([], 1, 6).total_pages == 1
 
 
-def test_wheel_pointer_lands_on_winner():
+def test_wheel_shows_every_candidate_and_lands_on_winner():
     rng = random.Random(1)
-    for size in (2, 3, 8, 20):
+    for size in (2, 3, 8, 45):
         for _ in range(200):
-            spin = wheel.spin(equal(shop(i) for i in range(size)), rng)
-            assert len(spin.items) == min(size, wheel.MAX_SLICES)
-            assert len({r.name for r in spin.items}) == len(spin.items)
-            landed = int((-spin.rotation % 360) // spin.slice_angle)
-            assert spin.items[landed].id == spin.winner.id
+            spin = wheel.spin([(shop(i), rng.choice((0.4, 1, 3, 27))) for i in range(size)], rng)
+            assert sorted(s.restaurant.id for s in spin.slices) == list(range(size))
+            assert sum(s.angle for s in spin.slices) == pytest.approx(360)
+            pointer = -spin.rotation % 360
+            landed = next(s for s in spin.slices if s.start <= pointer < s.start + s.angle)
+            assert landed.restaurant.id == spin.winner.id
+
+
+def test_slice_size_grows_with_weight():
+    assert wheel.slice_sizes([1, 1]) == [1, 1]
+    assert wheel.slice_sizes([1, 4, 9]) == pytest.approx([1, 2, 3])
+    sizes = wheel.slice_sizes([1, 3, 9, 27, 81])
+    assert sizes == sorted(set(sizes)) and sizes[-1] / sizes[0] == pytest.approx(wheel.MAX_RATIO)
 
 
 def test_wheel_is_fair_and_handles_small_lists():
@@ -147,20 +155,13 @@ def test_wheel_is_fair_and_handles_small_lists():
     counts = Counter(wheel.spin(equal(shop(i) for i in range(4)), rng).winner.id for _ in range(4000))
     assert all(850 < n < 1150 for n in counts.values())
     assert wheel.spin([]) is None
-    assert wheel.spin(equal([shop(1)])).items == []
+    assert wheel.spin(equal([shop(1)])).slices == []
 
 
-def test_wheel_shows_branches_with_same_name_once():
-    rng = random.Random(3)
-    shops = [shop(1, name="7-ELEVEN"), shop(2, name="7-ELEVEN", area="教學大樓"), shop(3), shop(4)]
-    winners = Counter()
-    for _ in range(4000):
-        spin = wheel.spin(equal(shops), rng)
-        winners[spin.winner.id] += 1
-        assert sorted(r.name for r in spin.items) == ["7-ELEVEN", "店3", "店4"]
-        assert spin.winner in spin.items
-    assert all(850 < winners[r.id] < 1150 for r in shops)
-    assert wheel.spin(equal(shops[:2])).items == []
+def test_wheel_labels_tell_branches_apart():
+    shops = [shop(1, name="7-ELEVEN"), shop(2, name="7-ELEVEN", area="教學大樓"), shop(3)]
+    labels = [str(label) for label in views.wheel_labels(wheel.spin(equal(shops)).slices)]
+    assert all(any(f">{text}<" in label for label in labels) for text in ("7-ELEVEN 小吃部", "7-ELEVEN 教學大樓", "店3"))
 
 
 def test_description_is_split_into_info():
