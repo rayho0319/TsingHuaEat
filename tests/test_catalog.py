@@ -88,7 +88,16 @@ def test_groups_include_and_exclude():
     groups = [Group(1, "愛", "include", frozenset({1, 2})), Group(2, "不吃", "exclude", frozenset({2}))]
     assert ids(apply_filters(shops, Filters(), groups)) == [1, 3]
     assert ids(apply_filters(shops, Filters(group=1), groups)) == [1]
-    assert ids(apply_filters(shops, Filters(group=1, exclude=False), groups)) == [1, 2]
+    assert ids(apply_filters(shops, Filters(group=1, exclude=0), groups)) == [1, 2]
+
+
+def test_only_the_chosen_exclude_group_applies():
+    shops = [shop(1), shop(2), shop(3)]
+    groups = [Group(1, "不吃", "exclude", frozenset({1})), Group(2, "吃膩了", "exclude", frozenset({2}))]
+    assert ids(apply_filters(shops, Filters(), groups)) == [2, 3]
+    assert ids(apply_filters(shops, Filters(exclude=2), groups)) == [1, 3]
+    assert ids(apply_filters(shops, Filters(exclude=99), groups)) == [2, 3]  # 群組已刪除
+    assert ids(apply_filters(shops, Filters(exclude=0), groups)) == [1, 2, 3]
 
 
 def test_search_ignores_case_and_can_be_disabled():
@@ -110,7 +119,7 @@ def test_sorting(sort, expected):
 def test_filters_round_trip_and_reject_bad_values():
     from urllib.parse import parse_qsl
 
-    filters = Filters(budget=90, areas=("小吃部", "其他"), exclude=False, search="麵 &", page=2)
+    filters = Filters(budget=90, areas=("小吃部", "其他"), exclude=0, search="麵 &", page=2)
     assert Filters.from_args(MultiDict(parse_qsl(filters.query()[1:]))) == filters
     bad = MultiDict({"budget": "abc", "sort": "x", "page_size": "7", "page": "-3", "area": "火星"})
     assert Filters.from_args(bad) == Filters()
@@ -220,9 +229,9 @@ def test_draw_weights_follow_matched_preferences():
         shop(5, category="麵食"),  # 還沒有資料的欄位視為不符合
         shop(6, category="麵食", waiting="極快", lightness="輕", type="早餐", price_min=200, price_max=250),
     ]
-    filters = Filters(categories=("麵食",), types=("早餐",), waiting=1, lightness=1)
+    filters = Filters(categories=("麵食",), types=("早餐",), waiting=1, lightness=0)
     drawn = {r.id: w for r, w in catalog.draw_candidates(shops, filters)}
-    assert drawn == {1: 27, 2: 3, 3: 1, 5: 1}  # 4 一項都不符合；6 超出預算
+    assert drawn == {1: 27, 2: 3, 5: 1}  # 3、4 一項都不符合；6 超出預算
     assert ids(apply_filters(shops, filters)) == [1]
     assert {w for _, w in catalog.draw_candidates(shops, Filters())} == {1}
 
@@ -241,8 +250,15 @@ def test_wheel_respects_weights():
     assert abs(counts[1] - 9000) < 300 and abs(counts[2] - 3000) < 300 and abs(counts[3] - 1000) < 200
 
 
+def test_lightness_is_light_any_or_heavy():
+    shops = [shop(1, lightness="輕"), shop(2, lightness="中"), shop(3, lightness="重"), shop(4)]
+    assert ids(apply_filters(shops, Filters(lightness=0))) == [1]
+    assert ids(apply_filters(shops, Filters(lightness=1))) == ids(apply_filters(shops, Filters())) == [1, 2, 3, 4]
+    assert ids(apply_filters(shops, Filters(lightness=2))) == [3]
+
+
 def test_level_filters_round_trip():
-    filters = Filters(types=("早餐", "飲料店"), waiting=0, lightness=1)
+    filters = Filters(types=("早餐", "飲料店"), waiting=0, lightness=2)
     assert Filters.from_args(MultiDict(filters.pairs())) == filters
     assert filters.active_count == 4
     unlimited = Filters.from_args(MultiDict({"waiting": "99", "lightness": "x"}))

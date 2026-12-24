@@ -149,7 +149,22 @@ def test_like_toggles(app, member):
 def test_excluded_group_hides_restaurant(member):
     member.post("/groups/2/restaurants/2", headers=HTMX)  # 群組 2 為預設的不吃清單
     assert "找到 44 家" in member.get("/restaurants").text
-    assert "找到 45 家" in member.get("/restaurants?applied=1").text
+    assert "找到 45 家" in member.get("/restaurants?applied=1&exclude=0").text
+
+
+def test_exclude_menu_always_offers_none(client, member):
+    page = client.get("/").text
+    assert '<option value="" selected>無</option>' in page
+    page = member.get("/").text
+    assert '<option value="0">無</option><option value="2" selected>不吃清單</option>' in page
+    assert '<option value="0" selected>無</option>' in member.get("/?applied=1&exclude=0").text
+
+
+def test_restaurant_in_both_groups_is_never_picked(member):
+    for group in (1, 2):
+        member.post(f"/groups/{group}/restaurants/2", headers=HTMX)
+    assert member.post("/pick?applied=1&group=1&exclude=2", headers=HTMX).status_code == 404
+    assert member.post("/pick?applied=1&group=1&exclude=0", headers=HTMX).status_code == 200
 
 
 def test_groups_are_private(app, member):
@@ -182,8 +197,8 @@ def test_leaderboard_lists_only_restaurants_with_activity(client):
 
 def test_filter_count_badge(client):
     assert 'id="filterCount" class="badge" hidden' in client.get("/restaurants").text
-    page = client.get("/restaurants?applied=1&budget=100&area=小吃部&area=其他").text
-    assert 'id="filterCount" class="badge">4<' in page  # 預算、兩個區域、取消排除
+    page = client.get("/restaurants?applied=1&budget=100&area=小吃部&area=其他&exclude=0").text
+    assert 'id="filterCount" class="badge">4<' in page  # 預算、兩個區域、不排除
 
 
 def test_pick_button_counts_partial_matches(client):
@@ -197,6 +212,8 @@ def test_pick_button_counts_partial_matches(client):
 
 
 def test_new_conditions_appear_once_data_exists(client, app):
+    with app.app_context(), db.get() as c:
+        c.execute("UPDATE restaurants SET waiting=NULL, lightness=NULL, type=NULL")
     assert 'name="waiting"' not in client.get("/").text
     with app.app_context(), db.get() as c:
         c.execute("UPDATE restaurants SET waiting='快', lightness='輕', type='早餐' WHERE name='麥當勞'")

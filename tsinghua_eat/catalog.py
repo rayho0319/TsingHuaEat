@@ -10,9 +10,10 @@ from . import db, hours, places, weights
 AREAS = ("小吃部", "水木", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
 TYPES = ("早餐", "午晚餐", "飲料店")
-# 由低到高排列，滑桿選的是上限；拉到最右邊代表不限
+# 由低到高排列；等待時間的滑桿選的是上限，拉到最右邊代表不限
 WAITING = ("極快", "快", "中", "慢")
 LIGHTNESS = ("輕", "中", "重")
+LIGHTNESS_CHOICES = ("輕", "不限", "重")  # 滑桿由左到右
 SORTS = {
     "default": "預設排序",
     "rating": "評分最高",
@@ -129,9 +130,9 @@ def _to_int(value, default=None):
         return default
 
 
-def _level(value, levels):
-    highest = len(levels) - 1
-    return min(max(_to_int(value, highest), 0), highest)
+def _level(value, levels, default):
+    level = _to_int(value, default)
+    return level if 0 <= level < len(levels) else default
 
 
 @dataclass(frozen=True)
@@ -143,9 +144,9 @@ class Filters:
     categories: tuple = field(default=())
     types: tuple = field(default=())
     waiting: int = len(WAITING) - 1  # WAITING 的索引，代表可接受的上限
-    lightness: int = len(LIGHTNESS) - 1
-    group: int | None = None
-    exclude: bool = True
+    lightness: int = LIGHTNESS_CHOICES.index("不限")
+    group: int | None = None  # 候選群組
+    exclude: int | None = None  # 排除群組；0 代表「無」，None 代表尚未設定
     open_now: bool = False
     search: str = ""
     sort: str = "default"
@@ -162,11 +163,10 @@ class Filters:
             areas=tuple(a for a in AREAS if a in args.getlist("area")),
             categories=tuple(c for c in CATEGORIES if c in args.getlist("category")),
             types=tuple(t for t in TYPES if t in args.getlist("type")),
-            waiting=_level(args.get("waiting"), WAITING),
-            lightness=_level(args.get("lightness"), LIGHTNESS),
+            waiting=_level(args.get("waiting"), WAITING, cls.waiting),
+            lightness=_level(args.get("lightness"), LIGHTNESS_CHOICES, cls.lightness),
             group=_to_int(args.get("group")),
-            # 未勾選的 checkbox 不會送出，靠 applied 區分「取消勾選」與「尚未設定」
-            exclude="exclude" in args if "applied" in args else True,
+            exclude=_to_int(args.get("exclude")),
             open_now="open" in args,
             search=args.get("search", "").strip(),
             sort=sort if sort in SORTS else "default",
@@ -186,8 +186,8 @@ class Filters:
             pairs.append(("lightness", self.lightness))
         if self.group:
             pairs.append(("group", self.group))
-        if self.exclude:
-            pairs.append(("exclude", "1"))
+        if self.exclude is not None:
+            pairs.append(("exclude", self.exclude))
         if self.open_now:
             pairs.append(("open", "1"))
         if self.search:
@@ -203,7 +203,7 @@ class Filters:
 
     @property
     def lightness_limited(self):
-        return self.lightness < len(LIGHTNESS) - 1
+        return LIGHTNESS_CHOICES[self.lightness] != "不限"
 
     @property
     def active_count(self):
@@ -217,7 +217,7 @@ class Filters:
                 self.waits_limited,
                 self.lightness_limited,
                 self.group is not None,
-                not self.exclude,
+                self.exclude == 0,
                 self.open_now,
             )
         )
@@ -346,23 +346,32 @@ def preferences(r, filters):
     if filters.waits_limited:
         result["等待時間"] = r.waiting in WAITING[: filters.waiting + 1]
     if filters.lightness_limited:
-        result["清淡程度"] = r.lightness in LIGHTNESS[: filters.lightness + 1]
+        result["清淡程度"] = r.lightness == LIGHTNESS_CHOICES[filters.lightness]
     return result
 
 
+def excluded_group(filters, groups):
+    """使用中的排除群組。尚未設定，或所選群組已不存在時，使用第一個排除群組。"""
+    choices = [g for g in groups if g.is_exclude]
+    if filters.exclude == 0 or not choices:
+        return None
+    return next((g for g in choices if g.id == filters.exclude), choices[0])
+
+
 def available(restaurants, filters, groups=(), moment=None):
-    """必要條件：預算、營業中、只看群組、不吃清單。不符合的餐廳一律排除。"""
+    """必要條件：預算、營業中、候選群組、排除群組。不符合的餐廳一律排除。
+
+    同時在候選與排除群組中的餐廳，以排除為準。
+    """
     moment = moment or hours.now()
     chosen = next((g for g in groups if g.id == filters.group and not g.is_exclude), None)
-    excluded = set()
-    if filters.exclude:
-        excluded = {rid for g in groups if g.is_exclude for rid in g.items}
+    excluded = excluded_group(filters, groups)
 
     def keep(r):
         return (
             (not r.has_price or r.price_min <= filters.budget)
             and (chosen is None or r.id in chosen.items)
-            and r.id not in excluded
+            and (excluded is None or r.id not in excluded.items)
             and (not filters.open_now or r.status(moment) == "營業中")
         )
 

@@ -190,9 +190,8 @@ def pick_actions(filters, drawable, exact):
 
 
 @cached
-def slider(text, name, levels, value):
-    """分級滑桿，選的是可接受的上限；拉到最右邊代表不限。"""
-    labels = [levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限"]
+def slider(text, name, levels, labels, value):
+    """分級滑桿。levels 是滑桿下方的刻度，labels 是選到各刻度時顯示的文字。"""
     return fragment[
         div(".field-row")[label(for_=name)[text], strong[output(f"#{name}Label")[labels[value]]]],
         input(
@@ -203,9 +202,18 @@ def slider(text, name, levels, value):
     ]
 
 
+def up_to(levels):
+    """選的是可接受的上限；拉到最右邊代表不限。"""
+    return (levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限")
+
+
 def filter_fields(filters, groups, known):
     """首頁與餐廳列表共用的篩選欄位。"""
-    includes = {None: "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
+    includes = {"": "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
+    excludes = {g.id: g.name for g in groups if g.is_exclude}
+    # 還沒有排除群組時不送出 0，之後登入或建立群組才會自動套用
+    none = 0 if excludes else ""
+    excluded = catalog.excluded_group(filters, groups)
     return fragment[
         div(".fields-main")[
             label(".switch.open-now")[
@@ -223,8 +231,11 @@ def filter_fields(filters, groups, known):
                 min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
             ),
             div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
-            "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, filters.waiting),
-            "lightness" in known and slider("清淡程度", "lightness", catalog.LIGHTNESS, filters.lightness),
+            "waiting" in known and slider("等待時間", "waiting", catalog.WAITING, up_to(catalog.WAITING), filters.waiting),
+            "lightness" in known
+            and slider(
+                "清淡程度", "lightness", catalog.LIGHTNESS_CHOICES, catalog.LIGHTNESS_CHOICES, filters.lightness
+            ),
         ],
         div(".fields-chips")[
             chips("區域", "area", catalog.AREAS, filters.areas),
@@ -232,12 +243,15 @@ def filter_fields(filters, groups, known):
             "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
         ],
         div(".fields-group")[
-            label(".field", for_="groupFilter")["只看群組"],
-            select("#groupFilter", name="group")[
-                (option(value=str(k or ""), selected=k == filters.group)[text] for k, text in includes.items())
+            div[
+                label(".field", for_="groupFilter")["候選群組"],
+                select("#groupFilter", name="group")[options(includes, filters.group)],
             ],
-            label(".switch")[
-                input(type="checkbox", name="exclude", value="1", checked=filters.exclude), "跳過不吃清單裡的餐廳"
+            div[
+                label(".field", for_="excludeFilter")["排除群組"],
+                select("#excludeFilter", name="exclude")[
+                    options({none: "無"} | excludes, excluded.id if excluded else none)
+                ],
             ],
         ],
     ]
@@ -554,13 +568,13 @@ def groups_page(user, groups):
 
 def groups_intro():
     return div(".empty")[
-        p["登入後可以收藏常吃的餐廳，也能列出不想抽到的店。"],
+        p["登入後可以把常吃的餐廳收進候選群組，不想抽到的放進排除群組。"],
         login_link("用 Google 登入", ".primary"),
     ]
 
 
 def group_card(g):
-    kind = "抽選時會跳過" if g.is_exclude else "可以只從這裡抽"
+    kind = "排除群組" if g.is_exclude else "候選群組"
     return div(".group")[
         div[h2[g.name], p[f"{len(g.items)} 家，{kind}"]],
         button(".secondary", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id))["選餐廳"],
@@ -586,8 +600,8 @@ def group_form():
         input("#newName", type="text", name="name", maxlength="40", required=True, autocomplete="off", placeholder="例如：下課想吃…"),
         label(".field", for_="newKind")["群組用途"],
         select("#newKind", name="kind")[
-            option(value="include")["收藏：可以只從這裡抽"],
-            option(value="exclude")["不吃：抽選時跳過"],
+            option(value="include")["候選：可以只從這裡抽"],
+            option(value="exclude")["排除：抽選時跳過"],
         ],
         form_error(),
         button(".primary.full")["建立群組"],
