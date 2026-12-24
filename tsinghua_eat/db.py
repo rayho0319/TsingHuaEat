@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS group_items(
     restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
     PRIMARY KEY(group_id, restaurant_id)
 );
+CREATE TABLE IF NOT EXISTS saved_filters(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    query TEXT NOT NULL,  -- 群組以外的條件，格式與網址參數相同
+    group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+    exclude_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+    UNIQUE(user_id, name)
+);
 """
 INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);\n"
 

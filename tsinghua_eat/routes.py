@@ -7,7 +7,7 @@ from flask import (
     Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
 )
 
-from . import catalog, google, members, places, views, wheel
+from . import catalog, google, members, places, saved, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -104,10 +104,21 @@ def restaurants():
     return render_page("restaurants", content, filters)
 
 
+@bp.get("/account")
+def account():
+    filters = catalog.Filters.from_args(request.args)
+    content = (
+        views.account_page(g.user, members.groups(user_id()), saved.all_for(user_id()))
+        if g.user
+        else views.account_intro()
+    )
+    return render_page("account", content, filters)
+
+
 @bp.get("/groups")
 def groups():
-    filters = catalog.Filters.from_args(request.args)
-    return render_page("groups", views.groups_page(g.user, members.groups(user_id())), filters)
+    """舊網址，群組已移到帳號頁。"""
+    return redirect(url_for("main.account"))
 
 
 @bp.get("/privacy")
@@ -201,8 +212,24 @@ def manage_group(group_id):
 @bp.delete("/groups/<int:group_id>")
 @login_required
 def delete_group(group_id):
-    members.delete_group(user_id(), group_id)
-    return notify(toast="群組已刪除", **CATALOG_CHANGED)
+    group, reset = members.delete_group(user_id(), group_id)
+    message = "群組已刪除"
+    if reset:
+        message += f"，{reset} 組儲存條件的{views.kind_label(group)}已改為預設"
+    return notify(toast=message, **CATALOG_CHANGED)
+
+
+@bp.get("/groups/<int:group_id>/name")
+@login_required
+def rename_form(group_id):
+    return str(views.rename_form(members.find_group(user_id(), group_id)))
+
+
+@bp.post("/groups/<int:group_id>/name")
+@login_required
+def rename_group(group_id):
+    members.rename_group(user_id(), group_id, request.form.get("name", ""))
+    return notify(toast="群組已改名", **CATALOG_CHANGED, **{"close-modal": True})
 
 
 @bp.post("/groups/<int:group_id>/restaurants/<int:restaurant_id>")
@@ -211,6 +238,62 @@ def toggle_group_item(group_id, restaurant_id):
     get_restaurant(restaurant_id)
     members.toggle_group_item(user_id(), group_id, restaurant_id)
     return notify(toast="群組已更新", **CATALOG_CHANGED)
+
+
+# ---- 儲存的條件 ----
+
+
+@bp.get("/filters")
+def saved_filters():
+    """「套用條件」的選單，套用後留在原本的頁面。"""
+    if g.user is None:
+        return str(views.saved_intro("套用條件"))
+    on_list = urlsplit(request.headers.get("HX-Current-URL", "")).path == url_for("main.restaurants")
+    return str(
+        views.apply_menu(
+            saved.all_for(user_id()),
+            members.groups(user_id()),
+            catalog.Filters.from_args(request.args),
+            "main.restaurants" if on_list else "main.home",
+        )
+    )
+
+
+@bp.get("/filters/new")
+def save_filter_form():
+    if g.user is None:
+        return str(views.saved_intro("儲存條件"))
+    return str(views.save_filter_form(catalog.Filters.from_args(request.args), members.groups(user_id())))
+
+
+@bp.post("/filters")
+@login_required
+def create_saved_filter():
+    filters = catalog.Filters.from_args(request.form)
+    saved.create(user_id(), request.form.get("name", ""), filters, members.groups(user_id()))
+    return notify(toast="條件已儲存", **{"close-modal": True})
+
+
+@bp.get("/filters/<int:saved_id>")
+@login_required
+def edit_filter_form(saved_id):
+    known = catalog.known_fields(catalog.all_restaurants())
+    return str(views.edit_filter_form(saved.find(user_id(), saved_id), members.groups(user_id()), known))
+
+
+@bp.post("/filters/<int:saved_id>")
+@login_required
+def update_saved_filter(saved_id):
+    filters = catalog.Filters.from_args(request.form)
+    saved.update(user_id(), saved_id, request.form.get("name", ""), filters, members.groups(user_id()))
+    return notify(toast="條件已更新", **CATALOG_CHANGED, **{"close-modal": True})
+
+
+@bp.delete("/filters/<int:saved_id>")
+@login_required
+def delete_saved_filter(saved_id):
+    saved.delete(user_id(), saved_id)
+    return notify(toast="條件已刪除", **CATALOG_CHANGED)
 
 
 # ---- 帳號 ----
@@ -286,4 +369,4 @@ def save_nickname():
 def logout():
     session.clear()
     flash("已登出")
-    return Response(headers={"HX-Refresh": "true"})
+    return Response(headers={"HX-Redirect": url_for("main.home")})

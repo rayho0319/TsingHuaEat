@@ -144,18 +144,35 @@ def find_group(user_id, group_id):
     return group
 
 
-def create_group(user_id, name, kind):
+def _group_name(name):
     name = name.strip()
-    if not 1 <= len(name) <= 40 or kind not in KINDS:
-        raise UserError("群組名稱或類型不正確")
+    if not 1 <= len(name) <= 40:
+        raise UserError("群組名稱要 1–40 字")
+    return name
+
+
+def create_group(user_id, name, kind):
+    name = _group_name(name)
+    if kind not in KINDS:
+        raise UserError("群組類型不正確")
     with db.get() as c:
         c.execute("INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)", (user_id, name, kind))
 
 
-def delete_group(user_id, group_id):
+def rename_group(user_id, group_id, name):
     find_group(user_id, group_id)
     with db.get() as c:
+        c.execute("UPDATE groups SET name = ? WHERE id = ?", (_group_name(name), group_id))
+
+
+def delete_group(user_id, group_id):
+    """刪除群組，並把用到它的儲存條件改回預設。回傳 (群組, 受影響的儲存條件數)。"""
+    group = find_group(user_id, group_id)
+    column = "exclude_id" if group.is_exclude else "group_id"
+    with db.get() as c:
+        reset = c.execute(f"UPDATE saved_filters SET {column} = NULL WHERE {column} = ?", (group_id,)).rowcount
         c.execute("DELETE FROM groups WHERE id = ?", (group_id,))
+    return group, reset
 
 
 def toggle_group_item(user_id, group_id, restaurant_id):
