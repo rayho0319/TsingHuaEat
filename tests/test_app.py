@@ -212,6 +212,8 @@ def test_pick_button_counts_partial_matches(client):
 
 
 def test_new_conditions_appear_once_data_exists(client, app):
+    with app.app_context(), db.get() as c:
+        c.execute("UPDATE restaurants SET waiting=NULL, lightness=NULL, type=NULL")
     assert 'name="waiting"' not in client.get("/").text
     with app.app_context(), db.get() as c:
         c.execute("UPDATE restaurants SET waiting='快', lightness='輕', type='早餐' WHERE name='麥當勞'")
