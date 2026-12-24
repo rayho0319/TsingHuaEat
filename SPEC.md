@@ -2,9 +2,9 @@
 
 | 項目 | 內容 |
 |---|---|
-| 文件日期 | 2026-12-24 |
-| 依據版本 | `improve-rwd` 分支（Flask + htpy + HTMX，點菜單介面） |
-| 專案性質 | 課程專案原型，尚未正式部署 |
+| 文件日期 | 2026-12-25 |
+| 依據版本 | `cloudflare-workers` 分支（Flask + htpy + HTMX，點菜單介面） |
+| 專案性質 | 課程專案原型，已部署於 <https://tsinghua-eat.the-eat.workers.dev> |
 
 本文件描述**目前程式碼的實際行為**。尚未完成或與預期不符的部分集中在[第 9 節](#9-已知問題)與[第 10 節](#10-尚未實作)。
 
@@ -32,9 +32,10 @@
 |---|---|
 | 後端 | Python 3.10+、Flask 3.x |
 | 畫面 | htpy，以 Python 函式產生 HTML，文字自動跳脫 |
-| 互動 | HTMX 2（隨專案附上，不依賴外部網路），另有約 90 行 JavaScript |
-| 資料庫 | SQLite（`the.db`，不納入版本控制） |
-| 登入狀態 | Flask 簽章 cookie session |
+| 互動 | HTMX 2（隨專案附上，不依賴外部網路），另有約 100 行 JavaScript |
+| 資料庫 | 本機為 SQLite（`the.db`，不納入版本控制），Cloudflare Workers 為 D1 |
+| 部署 | 可在 Cloudflare Workers（Python）執行同一套 Flask 程式，已部署於 <https://tsinghua-eat.the-eat.workers.dev> |
+| 登入 | Google 帳號（OpenID Connect），登入狀態存於 Flask 簽章 cookie session |
 
 篩選、搜尋、排序、分頁、抽選與排行榜**都在 Python 執行**。瀏覽器只負責開關彈窗、顯示提示、更新滑桿數字，以及在使用者同意後取得位置，轉盤動畫則由 CSS 完成。
 
@@ -48,10 +49,14 @@ tsinghua_eat/weights.py     抽選權重公式
 tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
+tsinghua_eat/google.py      Google 登入
 tsinghua_eat/db.py          資料庫連線與資料表
+tsinghua_eat/d1.py          Cloudflare D1 連線
+cloudflare/                 Workers 入口、設定與鎖定的套件版本
 data/restaurants.csv        餐廳資料
 static/                     style.css、app.js、vendor/htmx.min.js
 scripts/python_share.py     Python 占比檢查
+scripts/build_worker.py     整理 Workers 部署檔案，由 CSV 產生 D1 的 SQL
 tests/                      自動化測試
 ```
 
@@ -59,7 +64,7 @@ tests/                      自動化測試
 
 ## 3. 頁面結構
 
-主選單用來切換三個頁面；登入、餐廳詳情、轉盤等以同一個彈窗呈現。
+主選單用來切換三個頁面；餐廳詳情、轉盤等以同一個彈窗呈現。
 
 | 頁面與網址 | 內容 |
 |---|---|
@@ -166,8 +171,12 @@ tests/                      自動化測試
 
 ### F7 帳號
 
-- 帳號 3–32 字，不可重複；密碼 6–128 字，以雜湊儲存。
-- 註冊成功後自動登入，並建立「我的最愛」（收藏）與「不吃清單」（排除）兩個群組。
+- 只能用 Google 帳號登入，採 OpenID Connect 授權碼流程，並以 `state`、`nonce` 與 PKCE 防止偽造。
+- 只要求 `openid` 範圍，因此只取得並儲存 Google 帳號的識別碼，不會取得姓名、信箱或頭像。
+- 第一次登入時須取一個 2–20 字、不可重複的暱稱，會公開顯示在評價旁。目前不能修改。
+- 登入後回到原本的頁面。未設定 Google 憑證時會提示尚未設定，其他功能不受影響。
+- 舊版以密碼註冊的帳號無法登入。
+- 取完暱稱後建立帳號，並附上「我的最愛」（收藏）與「不吃清單」（排除）兩個群組。
 
 ### F8 自訂群組
 
@@ -191,14 +200,15 @@ erDiagram
 
 | 資料表 | 欄位 | 限制 |
 |---|---|---|
-| `users` | `id`, `username`, `password` | `username` 唯一；`password` 為雜湊值 |
+| `users` | `id`, `google_id`, `username`, `password` | `google_id` 與 `username` 各自唯一；`password` 為舊版欄位，已不使用 |
 | `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type` | `name` 必填；`picks` 預設 0 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
 | `groups` | `id`, `user_id`, `name`, `kind` | `kind` 為 `include` 或 `exclude`，由 API 檢查 |
 | `group_items` | `group_id`, `restaurant_id` | 複合主鍵；隨群組刪除 |
 
-- 啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳。
+- 本機啟動時會自動建立資料表，並從 `data/restaurants.csv` 同步餐廳；D1 則在部署時匯入 `build_worker.py` 產生的 SQL。
+- D1 的每個指令各自提交，沒有跨指令的交易。
 - 舊版資料庫可直接沿用，會自動補上缺少的價格欄位；舊欄位 `price` 與 `demo` 不再使用。
 
 ## 6. 路由規格
@@ -220,7 +230,10 @@ erDiagram
 | `GET /groups/<id>` | ✓ | | 管理群組 | 401、404 |
 | `DELETE /groups/<id>` | ✓ | | 提示訊息 | 401、404 |
 | `POST /groups/<id>/restaurants/<id>` | ✓ | | 切換餐廳是否在群組中 | 401、404 |
-| `GET`、`POST /auth/login`、`/auth/register` | | `username`, `password` | 表單；成功後重新整理頁面 | 400、401 |
+| `GET /auth/google` | | | 轉到 Google 登入 | |
+| `GET /auth/google/callback` | | `code`, `state` | 回到原頁；第一次登入轉到取暱稱頁 | 失敗時回首頁並提示 |
+| `GET`、`POST /auth/nickname` | | `username` | 取暱稱頁；成功後建立帳號並回到原頁 | 400、401 |
+| `GET /privacy` | | | 隱私權政策，頁尾有連結 | |
 | `POST /auth/logout` | | | 重新整理頁面 | |
 
 - **篩選參數**：`budget`、`area`（可重複）、`category`（可重複）、`type`（可重複）、`waiting`（0–3）、`lightness`（0–2）、`group`、`exclude`、`open`、`search`、`sort`、`page_size`、`page`。帶有 `applied=1` 而沒有 `exclude`，代表使用者取消了「排除不吃清單」。無效的值會改用預設值。
@@ -276,6 +289,7 @@ python app.py
 |---|---|---|
 | `SECRET_KEY` | session 簽章金鑰 | 開發用固定字串 |
 | `DATABASE` | 資料庫路徑 | `the.db` |
+| `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | Google 登入憑證 | 未設定，無法登入 |
 | `PORT` | 連接埠 | 5000 |
 | `FLASK_DEBUG` | 設為 `1` 開啟除錯模式 | 關閉 |
 
@@ -288,7 +302,8 @@ python app.py
 | 3 | 抽選不需登入，也沒有頻率限制 | 排行榜可被灌票 | 限制頻率或改為登入後計入 |
 | 4 | 排行榜沒有最低評價數 | 只有一則 5 星評價也會名列前茅 | 設定門檻 |
 | 5 | git 歷史中仍有舊的 `the.db`，內含測試帳號與密碼雜湊 | 公開的版本庫仍可取得 | 不再使用那些密碼；必要時清除歷史 |
-| 6 | 未設定 `SECRET_KEY` 時使用公開的預設值 | 正式環境的登入狀態可被偽造 | 部署時強制設定 |
+| 6 | 以 `app.py` 執行且未設定 `SECRET_KEY` 時使用公開的預設值 | 只適合本機開發 | Workers 版未設定時會拒絕服務 |
+| 7 | Workers 免費方案每次請求限 10 毫秒運算時間，正式環境實測多數頁面為 15–33 毫秒 | 目前請求都成功，但之後可能被擋下 | 精簡運算，或改用付費方案 |
 
 ## 10. 尚未實作
 
@@ -296,11 +311,10 @@ python app.py
 
 - AI 分析
 - 評分極端值剔除
-- Email 驗證、忘記密碼
+- 修改暱稱、刪除帳號
 - 管理員功能與資料維護機制
-- 濫用防護、隱私政策、資料備份
+- 濫用防護、資料備份
 - 完整 PWA（manifest、service worker、離線支援）
-- 正式部署設定（HTTPS、強隨機 `SECRET_KEY`、正式資料庫）
 
 ## 11. 驗收條件
 
@@ -315,5 +329,5 @@ python app.py
 | F3 | 完成一次抽選後，中選餐廳的 `picks` 增加 1 |
 | F6 | 同一使用者對同一餐廳送出兩次評價，只保留第二次的內容 |
 | F6 | 對同一則評價按讚兩次，讚數回到原本的值 |
-| F7 | 以已存在的帳號註冊時，回傳 400 並提示帳號已被使用 |
+| F7 | 暱稱與他人重複時，回傳 400 並提示已被使用；`state` 或 `nonce` 不符時不會登入 |
 | F8 | 操作他人的群組時，回傳 404，且資料不變 |

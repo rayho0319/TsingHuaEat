@@ -1,10 +1,13 @@
 """路由：整頁回傳完整 HTML，彈窗與局部更新回傳片段。"""
 import json
 from functools import wraps
+from urllib.parse import urlsplit
 
-from flask import Blueprint, Response, flash, g, get_flashed_messages, request, session
+from flask import (
+    Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
+)
 
-from . import catalog, members, places, views, wheel
+from . import catalog, google, members, places, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -98,6 +101,11 @@ def restaurants():
 def groups():
     filters = catalog.Filters.from_args(request.args)
     return render_page("groups", views.groups_page(g.user, members.groups(user_id())), filters)
+
+
+@bp.get("/privacy")
+def privacy():
+    return render_page("privacy", views.privacy_page(), catalog.Filters())
 
 
 # ---- 抽選 ----
@@ -199,26 +207,74 @@ def toggle_group_item(group_id, restaurant_id):
 # ---- 帳號 ----
 
 
-def refresh_with(message):
+def callback_url():
+    return url_for("main.google_callback", _external=True)
+
+
+def previous_page():
+    """登入後回到原本的頁面，只接受本站的路徑。"""
+    url = urlsplit(request.referrer or "")
+    if url.netloc != request.host or url.path.startswith("/auth/"):
+        return url_for("main.home")
+    return "/" + url.path.lstrip("/\\") + (f"?{url.query}" if url.query else "")
+
+
+def back_with(message, page=None):
     flash(message)
-    return Response(headers={"HX-Refresh": "true"})
+    return redirect(page or url_for("main.home"))
 
 
-@bp.get("/auth/<any(login, register):mode>")
-def auth_form(mode):
-    return str(views.auth_form(mode))
-
-
-@bp.post("/auth/<any(login, register):mode>")
-def auth(mode):
-    action = members.login if mode == "login" else members.register
-    uid = action(request.form.get("username", ""), request.form.get("password", ""))
+def sign_in(uid):
     session.clear()
     session["uid"] = uid
-    return refresh_with("已登入" if mode == "login" else "已註冊並登入")
+
+
+@bp.get("/auth/google")
+def google_login():
+    if not google.is_configured():
+        return back_with("尚未設定 Google 登入")
+    url, checks = google.start(callback_url())
+    session["login"] = checks | {"page": previous_page()}
+    return redirect(url)
+
+
+@bp.get("/auth/google/callback")
+def google_callback():
+    checks = session.pop("login", None)
+    if "error" in request.args:
+        return back_with("已取消登入", checks and checks["page"])
+    try:
+        google_id = google.finish(request.args.get("code"), request.args.get("state", ""), checks, callback_url())
+    except google.GoogleError as error:
+        current_app.logger.warning("Google 登入失敗：%s", error)
+        return back_with("登入沒有完成，請再試一次")
+    uid = members.find_google_user(google_id)
+    if uid is None:
+        session["newcomer"] = {"google_id": google_id, "page": checks["page"]}
+        return redirect(url_for("main.nickname"))
+    sign_in(uid)
+    return back_with("已登入", checks["page"])
+
+
+@bp.get("/auth/nickname")
+def nickname():
+    if "newcomer" not in session:
+        return redirect(url_for("main.home"))
+    return render_page("nickname", views.nickname_page(), catalog.Filters())
+
+
+@bp.post("/auth/nickname")
+def save_nickname():
+    newcomer = session.get("newcomer")
+    if not newcomer:
+        raise UserError("登入已逾時，請重新登入", 401)
+    sign_in(members.register(newcomer["google_id"], request.form.get("username", "")))
+    flash("帳號建立完成")
+    return Response(headers={"HX-Redirect": newcomer["page"]})
 
 
 @bp.post("/auth/logout")
 def logout():
     session.clear()
-    return refresh_with("已登出")
+    flash("已登出")
+    return Response(headers={"HX-Refresh": "true"})

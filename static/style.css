@@ -34,7 +34,15 @@ button { cursor: pointer; }
 .wrap { width: 100%; max-width: 1120px; margin-inline: auto; padding-inline: 16px; }
 .muted { color: var(--muted); font-size: 14px; }
 .empty { padding: 40px 0; color: var(--muted); }
-.empty button { margin-top: 16px; }
+.empty button, .empty a { margin-top: 16px; }
+.narrow { max-width: 480px; padding-block: 32px; }
+.narrow h1 { margin-bottom: 12px; }
+.policy { max-width: 680px; }
+.policy h2 { margin: 28px 0 8px; }
+.policy p { margin-top: 12px; }
+.policy ul { margin: 0; padding-left: 1.3em; }
+.policy li { margin-top: 6px; }
+.narrow .full { margin: 16px 0; }
 .skip-link { position: fixed; left: 8px; top: -80px; z-index: 30; padding: 12px 16px; background: var(--ink); color: #fff; font-weight: 700; }
 .skip-link:focus { top: 8px; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

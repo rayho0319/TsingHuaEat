@@ -1,13 +1,12 @@
-"""SQLite 連線與資料表。"""
-import sqlite3
-
+"""資料庫連線與資料表：本機使用 SQLite，Cloudflare Workers 使用 D1。"""
 from flask import current_app, g
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
     id INTEGER PRIMARY KEY,
+    google_id TEXT,
     username TEXT UNIQUE NOT NULL,
-    password TEXT NOT NULL
+    password TEXT NOT NULL DEFAULT ''  -- 舊版的密碼登入，已不使用
 );
 CREATE TABLE IF NOT EXISTS restaurants(
     id INTEGER PRIMARY KEY,
@@ -49,15 +48,23 @@ CREATE TABLE IF NOT EXISTS group_items(
     PRIMARY KEY(group_id, restaurant_id)
 );
 """
+INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);\n"
 
 
 def get():
     """取得這次請求共用的連線。寫入時請用 `with get() as c:` 以自動提交。"""
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE"])
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys=ON")
+        g.db = (current_app.config["CONNECT"] or _connect_sqlite)()
     return g.db
+
+
+def _connect_sqlite():
+    import sqlite3  # Workers 沒有這個模組，用到時才載入
+
+    connection = sqlite3.connect(current_app.config["DATABASE"])
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys=ON")
+    return connection
 
 
 def close(_error=None):
@@ -76,3 +83,6 @@ def init():
         for column, kind in added.items():
             if column not in columns:
                 c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
+        if "google_id" not in {row["name"] for row in c.execute("PRAGMA table_info(users)")}:
+            c.execute("ALTER TABLE users ADD COLUMN google_id TEXT")
+        c.executescript(INDEXES)

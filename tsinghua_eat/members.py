@@ -1,11 +1,7 @@
 """會員功能：帳號、評價、按讚、自訂群組。"""
-import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
 
-from werkzeug.security import check_password_hash, generate_password_hash
-
-from . import db
+from . import db, hours
 
 REVIEWS_PER_PAGE = 10
 REVIEW_SORTS = {"newest": "最新評價", "likes": "最多讚"}
@@ -27,36 +23,33 @@ def find_user(user_id):
     return db.get().execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
 
 
-def _credentials(username, password):
-    username = username.strip()
-    if not 3 <= len(username) <= 32 or not 6 <= len(password) <= 128:
-        raise UserError("帳號要 3–32 字，密碼要 6–128 字，請修改後再試")
-    return username, password
+def find_google_user(google_id):
+    """回傳使用者 ID；第一次登入、還沒有帳號時回傳 None。"""
+    row = db.get().execute("SELECT id FROM users WHERE google_id = ?", (google_id,)).fetchone()
+    return row["id"] if row else None
 
 
-def register(username, password):
-    username, password = _credentials(username, password)
-    try:
-        with db.get() as c:
-            user_id = c.execute(
-                "INSERT INTO users(username, password) VALUES(?, ?)",
-                (username, generate_password_hash(password)),
-            ).lastrowid
-            c.executemany(
-                "INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)",
-                [(user_id, "我的最愛", "include"), (user_id, "不吃清單", "exclude")],
-            )
-    except sqlite3.IntegrityError:
-        raise UserError("這個帳號已被使用，請換一個") from None
-    return user_id
-
-
-def login(username, password):
-    username, password = _credentials(username, password)
-    row = db.get().execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-    if not row or not check_password_hash(row["password"], password):
-        raise UserError("帳號或密碼不正確，請再確認一次", 401)
-    return row["id"]
+def register(google_id, username):
+    username = " ".join(username.split())
+    if not 2 <= len(username) <= 20 or not username.isprintable():
+        raise UserError("暱稱要 2–20 字，請修改後再試")
+    with db.get() as c:
+        # password 是舊版欄位；舊資料庫規定不可空白，所以填入空字串
+        added = c.execute(
+            "INSERT INTO users(google_id, username, password) VALUES(?, ?, '') ON CONFLICT DO NOTHING",
+            (google_id, username),
+        )
+        if not added.rowcount:
+            # 同一個 Google 帳號重複送出時，直接使用已建立的帳號
+            existing = find_google_user(google_id)
+            if existing:
+                return existing
+            raise UserError("這個暱稱已被使用，請換一個")
+        c.executemany(
+            "INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)",
+            [(added.lastrowid, "我的最愛", "include"), (added.lastrowid, "不吃清單", "exclude")],
+        )
+    return added.lastrowid
 
 
 # ---- 評價 ----
@@ -98,7 +91,7 @@ def save_review(user_id, restaurant_id, rating, comment):
                VALUES(?, ?, ?, ?, ?)
                ON CONFLICT(user_id, restaurant_id) DO UPDATE SET
                rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at""",
-            (user_id, restaurant_id, rating, comment, datetime.now().strftime("%Y-%m-%d %H:%M")),
+            (user_id, restaurant_id, rating, comment, hours.now().strftime("%Y-%m-%d %H:%M")),
         )
 
 

@@ -1,14 +1,18 @@
 """畫面元件：以 htpy 用 Python 產生 HTML，文字會自動跳脫。"""
+from functools import lru_cache, wraps
 from urllib.parse import quote
 
 from flask import url_for
 from htpy import (
     a, article, aside, b, body, button, dialog, div, fieldset, footer, form, fragment, h1, h2, h3, head,
     header, html, input, label, legend, li, link, main, meta, nav, ol, option, output, p, path, script,
-    section, select, small, span, strong, svg, textarea, title,
+    section, select, small, span, strong, svg, textarea, title, ul,
 )
+from markupsafe import Markup
 
 from . import catalog, members, places
+
+CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
 
 MODAL = {"hx-target": "#modalBody", "hx-swap": "innerHTML"}
 SILENT = {"hx-swap": "none"}  # 只觸發事件或提示，不替換內容
@@ -22,20 +26,36 @@ ICONS = {
 }
 
 
+def cached(component):
+    """保留產生過的 HTML。只用在結果完全由參數決定的元件，減少每次請求的運算時間。"""
+
+    @lru_cache(maxsize=512)
+    @wraps(component)
+    def render(*args):
+        return Markup(str(component(*args)))
+
+    return render
+
+
 # ---- 共用 ----
+
+
+@cached
+def page_head():
+    return head[
+        meta(charset="utf-8"),
+        meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
+        meta(name="theme-color", content="#fdeff0"),
+        title["清華吃：欸，等一下要吃什麼？"],
+        link(rel="stylesheet", href=url_for("static", filename="style.css")),
+        script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
+        script(src=url_for("static", filename="app.js"), defer=True),
+    ]
 
 
 def page(tab, filters, user, content, message=None):
     return html(lang="zh-Hant")[
-        head[
-            meta(charset="utf-8"),
-            meta(name="viewport", content="width=device-width,initial-scale=1,viewport-fit=cover"),
-            meta(name="theme-color", content="#fdeff0"),
-            title["清華吃：欸，等一下要吃什麼？"],
-            link(rel="stylesheet", href=url_for("static", filename="style.css")),
-            script(src=url_for("static", filename="vendor/htmx.min.js"), defer=True),
-            script(src=url_for("static", filename="app.js"), defer=True),
-        ],
+        page_head(),
         body(class_=f"page-{tab}")[
             a(".skip-link", href="#main")["跳到主要內容"],
             header[
@@ -46,7 +66,7 @@ def page(tab, filters, user, content, message=None):
                 ]
             ],
             main("#main")[content],
-            footer["清華吃 Tsing Hua Eat，清大學生課程專案"],
+            footer["清華吃 Tsing Hua Eat，清大學生課程專案 ", a(".link", href=url_for("main.privacy"))["隱私權政策"]],
             dialog("#modal", aria_label="詳細內容")[
                 form(method="dialog")[button(".close", aria_label="關閉")["✕"]],
                 div("#modalBody"),
@@ -76,11 +96,11 @@ def account(user):
             span(".username", translate="no")[user["username"]],
             button(".quiet", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
         ]
-    return div("#account")[login_button("登入", ".quiet"), login_button("註冊", ".quiet", "register")]
+    return div("#account")[login_link("用 Google 登入", ".quiet")]
 
 
-def login_button(text, selector, mode="login"):
-    return button(selector, MODAL, type="button", hx_get=url_for("main.auth_form", mode=mode))[text]
+def login_link(text, selector):
+    return a(selector, href=url_for("main.google_login"))[text]
 
 
 def options(choices, selected):
@@ -169,6 +189,7 @@ def pick_actions(filters, drawable, exact):
     ]
 
 
+@cached
 def slider(text, name, levels, value):
     """分級滑桿，選的是可接受的上限；拉到最右邊代表不限。"""
     labels = [levels[0], *(f"{levels[0]}到{level}" for level in levels[1:-1]), "不限"]
@@ -222,6 +243,7 @@ def filter_fields(filters, groups, known):
     ]
 
 
+@cached
 def chips(text, name, values, selected):
     return fieldset(class_=f"chips of-{len(values)}")[
         legend[text, " ", small["可複選"]],
@@ -244,7 +266,7 @@ def leaderboard(restaurants):
     )[
         h2["人氣餐廳"],
         p(".muted")["依評分和抽中次數排名"],
-        ol(".menu")[(menu_row(r, li, f"抽中 {r.picks} 次") for r in restaurants)]
+        ol(".menu")[(li(".restaurant")[menu_row(r, f"抽中 {r.picks} 次")] for r in restaurants)]
         if restaurants
         else p(".empty")["還沒有排名。抽一家，或替吃過的餐廳評分，就會出現在這裡。"],
     ]
@@ -306,28 +328,28 @@ def results(filters, result):
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
-        div(".menu")[(menu_row(r) for r in result.items)],
+        div(".menu")[(article(".restaurant")[menu_row(r, r.hours, r.status())] for r in result.items)],
         pagination(filters, result)
         if result.total
         else p(".empty")[no_match(filters)],
     ]
 
 
-def menu_row(r, element=article, note=None):
+@cached
+def menu_row(r, note, status=None):
     """像菜單一樣：左邊店名、右邊價格。整列都可以點開詳情。"""
     rating = f"{r.rating_label}（{r.review_count} 則）" if r.avg_rating else None
-    return element(".restaurant")[
+    return fragment[
         div(".row-main")[
             h3[details_button(r, r.name, ".row-link")],
             p[place(r), rating and span(".rating")[rating]],
-            p(".hours")[note or [open_status(r), r.hours]],
+            p(".hours")[open_status(status), note],
         ],
         price(r),
     ]
 
 
-def open_status(r):
-    text = r.status()
+def open_status(text):
     return text and span(class_=["status", {"open": text == "營業中"}])[text]
 
 
@@ -420,7 +442,7 @@ def details(r, user, groups, reviews_section, own_review):
         div(".details-head")[shop_icon(r), div[h2[r.name], p[place(r)]], price(r)],
         div(".info")[
             p[r.area, "，", a(href=map_url, target="_blank", rel="noopener")["在 Google 地圖查看"]],
-            (p[icon == "🕒" and open_status(r), text] for icon, text in r.info),
+            (p[icon == "🕒" and open_status(r.status()), text] for icon, text in r.info),
             r.types and p[f"餐廳類型：{'、'.join(r.types)}"],
             r.waiting and p[f"等待時間：{r.waiting}"],
             r.lightness and p[f"清淡程度：{r.lightness}"],
@@ -428,7 +450,7 @@ def details(r, user, groups, reviews_section, own_review):
         h3["加入我的群組"],
         group_choices(r, groups) if user else p(".muted")["登入後即可管理群組"],
         reviews_section,
-        review_form(r, own_review) if user else login_button("登入後評分", ".secondary.full"),
+        review_form(r, own_review) if user else login_link("用 Google 登入後評分", ".secondary.full"),
     ]
 
 
@@ -533,7 +555,7 @@ def groups_page(user, groups):
 def groups_intro():
     return div(".empty")[
         p["登入後可以收藏常吃的餐廳，也能列出不想抽到的店。"],
-        login_button("登入", ".primary"),
+        login_link("用 Google 登入", ".primary"),
     ]
 
 
@@ -572,25 +594,58 @@ def group_form():
     ]
 
 
-# ---- 登入與註冊 ----
+# ---- 第一次登入 ----
 
 
-def auth_form(mode):
-    is_login = mode == "login"
-    return form(SILENT | SUBMIT, hx_post=url_for("main.auth", mode=mode))[
-        h2["登入" if is_login else "註冊"],
-        p(".muted")["這是課程專案，請不要使用你平常的密碼。"],
-        label(".field", for_="username")["帳號"],
-        input("#username", type="text", name="username", autocomplete="username", spellcheck="false", autocapitalize="none", maxlength="32", required=True),
-        label(".field", for_="password")["密碼"],
-        input(
-            "#password", type="password", name="password", required=True,
-            autocomplete="current-password" if is_login else "new-password",
-        ),
-        form_error(),
-        button(".primary.full")["登入" if is_login else "註冊"],
-        p(".muted")[
-            "還沒有帳號？ " if is_login else "已經有帳號？ ",
-            login_button("註冊", ".link", "register") if is_login else login_button("登入", ".link"),
+def nickname_page():
+    return div(".wrap.narrow")[
+        h1["取個暱稱"],
+        p["Google 登入成功。暱稱會公開顯示在你的評價旁，", "不想讓人認出來的話，請不要用本名。"],
+        form(SILENT | SUBMIT, hx_post=url_for("main.save_nickname"))[
+            label(".field", for_="username")["暱稱（2–20 字）"],
+            input(
+                "#username", type="text", name="username", autocomplete="off", spellcheck="false",
+                minlength="2", maxlength="20", required=True, autofocus=True,
+            ),
+            form_error(),
+            button(".primary.full")["完成"],
         ],
+        p(".muted")["我們只會取得 Google 帳號的識別碼，不會取得你的姓名、信箱或密碼。"],
+    ]
+
+
+# ---- 隱私權政策 ----
+
+PRIVACY = (
+    ("我們會儲存的資料", (
+        "Google 帳號識別碼：Google 提供的一串代號，只用來確認是同一個人登入。",
+        "你取的暱稱，以及你留下的評分、評論、評價時間和按讚。",
+        "你建立的群組，以及群組裡的餐廳。",
+        "每家餐廳被抽中的總次數，不會記錄是誰抽的。",
+    )),
+    ("我們不會取得的資料", ("你在 Google 上的姓名、信箱、頭像和密碼。",)),
+    ("公開的內容", ("暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組只有你自己看得到。",)),
+    ("位置", ("只有在你勾選「離我越近，越容易抽中」並同意後才會取得，用來計算當次抽選的距離，不會儲存。",)),
+    ("Cookie", ("只使用維持登入和顯示提示所需的 Cookie，沒有廣告或追蹤用途。",)),
+    ("資料的使用與存放", (
+        "資料只用來提供本網站的功能，不會出售，也不會用於廣告。",
+        "網站和資料庫由 Cloudflare 代管，登入由 Google 處理；它們提供服務時可能會處理 IP 位址等連線資料。",
+    )),
+)
+
+
+def privacy_page():
+    return div(".wrap.narrow.policy")[
+        h1["隱私權政策"],
+        p(".muted")["最後更新：2026 年 12 月 25 日"],
+        p["清華吃是清大學生的課程專案。不登入也能瀏覽餐廳和抽選；登入後，我們會依以下方式處理你的資料。"],
+        ([h2[heading], ul[(li[item] for item in items)]] for heading, items in PRIVACY),
+        h2["查詢、更正或刪除資料"],
+        p[
+            "請寫信到 ", a(href=f"mailto:{CONTACT_EMAIL}")[CONTACT_EMAIL],
+            "，並附上你的暱稱。確認身分後，我們會協助查詢、更正，或刪除帳號與相關資料。",
+            "資料會保留到你要求刪除，或網站停止服務為止。",
+        ],
+        p["你也可以在 ", a(href="https://myaccount.google.com/connections", rel="noopener")["Google 帳號的連結設定"], " 取消本網站的登入授權。"],
+        p["政策若有修改，會更新在這個頁面。"],
     ]

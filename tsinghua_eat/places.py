@@ -4,6 +4,7 @@
 所以同一棟的餐廳距離相同。距離是直線距離，不是步行路線。
 """
 import math
+from functools import lru_cache
 
 # 餐廳的 area 包含關鍵字，就使用該座標（緯度、經度）
 BUILDINGS = {
@@ -19,6 +20,7 @@ BUILDINGS = {
 EARTH_RADIUS = 6_371_000
 
 
+@lru_cache(maxsize=None)
 def locate(area):
     return next((position for keyword, position in BUILDINGS.items() if keyword in area), None)
 

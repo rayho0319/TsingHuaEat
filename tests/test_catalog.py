@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from tsinghua_eat import catalog, db, hours, places, weights, wheel
+from tsinghua_eat import catalog, db, hours, members, places, weights, wheel
 from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
 from tsinghua_eat.members import Group
 
@@ -34,6 +34,7 @@ def test_csv_is_loaded(app):
     assert {r.category for r in shops} <= set(catalog.CATEGORIES)
 
 
+@pytest.mark.parametrize("app", ["sqlite"], indirect=True)  # D1 改用部署時的 SQL
 def test_sync_updates_prices_but_keeps_ids_and_picks(app, tmp_path):
     path = tmp_path / "new.csv"
     path.write_text(
@@ -61,8 +62,11 @@ def test_old_database_is_upgraded(tmp_path):
             """CREATE TABLE restaurants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT, price INTEGER,
                area TEXT, description TEXT, demo INTEGER DEFAULT 0, picks INTEGER DEFAULT 0)"""
         )
+        c.execute("CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL)")
+        c.execute("INSERT INTO users VALUES(1, '舊帳號', 'hash')")
         c.execute("INSERT INTO restaurants(id, name, area, picks) VALUES(7, '麥當勞', '小吃部', 3)")
     with create_app(path).app_context():
+        assert members.register("google-1", "新帳號") == 2 and members.find_google_user("google-1") == 2
         shop = catalog.find(7)
         assert (shop.price_min, shop.picks) == (50, 3)
         assert len(db.get().execute("SELECT * FROM restaurants").fetchall()) == 45
