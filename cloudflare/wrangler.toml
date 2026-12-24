@@ -17,3 +17,6 @@ directory = "build/public"
 binding = "DB"
 database_name = "tsinghua-eat"
 database_id = "e5c71d0e-e859-4497-85a8-b2d83f3c9191"
+
+[vars]
+GOOGLE_CLIENT_ID = "305288197588-1u9d0fner3klr4ipl5onanr1vrl95mus.apps.googleusercontent.com"

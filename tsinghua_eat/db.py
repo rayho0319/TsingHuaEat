@@ -4,8 +4,9 @@ from flask import current_app, g
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
     id INTEGER PRIMARY KEY,
+    google_id TEXT,
     username TEXT UNIQUE NOT NULL,
-    password TEXT NOT NULL
+    password TEXT NOT NULL DEFAULT ''  -- 舊版的密碼登入，已不使用
 );
 CREATE TABLE IF NOT EXISTS restaurants(
     id INTEGER PRIMARY KEY,
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS group_items(
     PRIMARY KEY(group_id, restaurant_id)
 );
 """
+INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);\n"
 
 
 def get():
@@ -81,3 +83,6 @@ def init():
         for column, kind in added.items():
             if column not in columns:
                 c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
+        if "google_id" not in {row["name"] for row in c.execute("PRAGMA table_info(users)")}:
+            c.execute("ALTER TABLE users ADD COLUMN google_id TEXT")
+        c.executescript(INDEXES)

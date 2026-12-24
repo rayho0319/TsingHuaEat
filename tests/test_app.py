@@ -1,7 +1,10 @@
 import json
 from datetime import datetime
+from urllib.parse import parse_qsl, urlsplit
 
-from conftest import HTMX, key, sign_up
+import pytest
+from conftest import HTMX, sign_up
+from fakes import google_login
 
 from tsinghua_eat import catalog, db
 
@@ -17,8 +20,13 @@ def picks(app):
 
 
 def test_pages_render(client):
-    for path in ("/", "/restaurants", "/groups", "/restaurants/1", "/auth/login", "/auth/register"):
+    for path in ("/", "/restaurants", "/groups", "/restaurants/1", "/privacy"):
         assert client.get(path).status_code == 200, path
+
+
+def test_privacy_policy_is_linked_and_has_contact(client):
+    assert 'href="/privacy"' in client.get("/").text
+    assert "mailto:" in client.get("/privacy").text
 
 
 def test_list_filters_and_paginates(client):
@@ -41,19 +49,71 @@ def test_pick_without_candidates(app, client, member):
     assert picks(app) == 0
 
 
-def test_register_and_login_errors(app, client, member):
-    def post(mode, name, password):
-        return client.post(f"/auth/{mode}", headers=HTMX, data={"username": name, "password": key(password)})
+def test_google_login_creates_account_once(app, client):
+    member = sign_up(app, "小清")
+    assert ">小清<" in member.get("/").text
+    member.post("/auth/logout", headers=HTMX)
+    assert ">小清<" not in member.get("/").text
+    # 第二次登入不需要再取暱稱，並回到原本的頁面
+    response = google_login(client, "小清", page="http://localhost/restaurants?applied=1")
+    assert response.headers["Location"] == "/restaurants?applied=1"
+    assert ">小清<" in client.get("/").text
 
-    assert post("register", "ab", "secret123").status_code == 400
-    raw = {"username": "newcomer", "password": "secret123"}
-    assert client.post("/auth/register", headers=HTMX, data=raw).status_code == 400  # 不接受未處理的密碼
-    assert "已被使用" in toast(post("register", "member", "secret123"))
-    assert post("login", "member", "wrong-password").status_code == 401
-    assert post("login", "member", "secret123").headers["HX-Refresh"] == "true"
-    assert ">member<" in client.get("/").text
-    client.post("/auth/logout", headers=HTMX)
-    assert ">member<" not in client.get("/").text
+
+def test_google_receives_only_what_is_needed(client):
+    url = urlsplit(client.get("/auth/google").headers["Location"])
+    query = dict(parse_qsl(url.query))
+    assert url.netloc == "accounts.google.com" and query["scope"] == "openid"
+    assert query["redirect_uri"] == "http://localhost/auth/google/callback"
+    assert query["code_challenge_method"] == "S256" and "client_secret" not in query
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"state": "forged"}, {"state": "偽造"}, {"nonce": "x"}, {"aud": "other"}, {"iss": "https://evil.example"}, {"exp": 1}, {"sub": ""}],
+)
+def test_forged_google_identity_is_rejected(app, client, changes):
+    sign_up(app, "member")
+    assert google_login(client, **({"account": "member"} | changes)).headers["Location"] == "/"
+    page = client.get("/").text
+    assert "登入沒有完成" in page and ">member<" not in page
+
+
+def test_google_callback_without_login(client):
+    for query in ("", "?code=x&state=y", "?error=access_denied"):
+        assert client.get("/auth/google/callback" + query).headers["Location"] == "/"
+    client.get("/auth/google")
+    with client.session_transaction() as session:
+        state = session["login"]["state"]
+    client.get(f"/auth/google/callback?code=expired&state={state}")
+    assert "登入沒有完成" in client.get("/").text
+
+
+@pytest.mark.parametrize("page", ["https://evil.example/x", "http://localhost//evil.example", "http://localhost/auth/nickname"])
+def test_login_never_redirects_to_another_site(app, client, page):
+    sign_up(app, "member")
+    assert google_login(client, "member", page=page).headers["Location"] in ("/", "/evil.example")
+
+
+def test_nickname_rules(app, client, member):
+    def choose(name):
+        return client.post("/auth/nickname", headers=HTMX, data={"username": name})
+
+    assert choose("沒登入").status_code == 401
+    assert client.get("/auth/nickname").headers["Location"] == "/"
+    google_login(client, "another")
+    assert "取個暱稱" in client.get("/auth/nickname").text
+    assert "已被使用" in toast(choose("member"))
+    for name in (" 一 ", "字" * 21, "看不見\u200b"):
+        assert choose(name).status_code == 400
+    assert choose(" 新 同學 ").headers["HX-Redirect"] == "/"
+    assert ">新 同學<" in client.get("/").text
+
+
+def test_login_needs_configuration(app, client):
+    app.config["GOOGLE_CLIENT_SECRET"] = None
+    assert client.get("/auth/google").headers["Location"] == "/"
+    assert "尚未設定 Google 登入" in client.get("/").text
 
 
 def test_members_only_actions(client):

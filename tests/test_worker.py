@@ -1,21 +1,28 @@
 """Cloudflare Workers 入口與部署檔案。"""
 import asyncio
+import base64
+import json
 from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import build_worker
 import fakes
 import pytest
 import worker
-from conftest import HTMX, SEED, key
+from conftest import HTMX, SEED
 
 FORM = HTMX | {"Content-Type": "application/x-www-form-urlencoded"}
 
 
 @pytest.fixture
-def send():
+def send(monkeypatch):
     """直接呼叫 Workers 入口，並像瀏覽器一樣保留 cookie。"""
     entry = worker.Default()
-    entry.env = SimpleNamespace(DB=fakes.Database(SEED), SECRET_KEY="test-secret")
+    entry.env = SimpleNamespace(
+        DB=fakes.Database(SEED), SECRET_KEY="test-secret",
+        GOOGLE_CLIENT_ID=fakes.CLIENT_ID, GOOGLE_CLIENT_SECRET="secret",
+    )
+    monkeypatch.setitem(worker.app.config, "POST_FORM", fakes.google_token)
     cookies = {}
 
     def send(method, path, body="", headers=(), origin="https://eat.example"):
@@ -45,7 +52,13 @@ def test_pages_and_encoded_query(send):
 
 
 def test_login_session_is_kept_in_a_secure_cookie(send):
-    response = send("POST", "/auth/register", f"username=member&password={key('secret123')}", FORM)
+    location = dict(send("GET", "/auth/google").headers)["Location"]
+    query = dict(parse_qsl(urlsplit(location).query))
+    assert query["redirect_uri"] == "https://eat.example/auth/google/callback"
+    claims = {"iss": "accounts.google.com", "aud": fakes.CLIENT_ID, "sub": "1", "nonce": query["nonce"], "exp": 9e9}
+    code = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode()
+    send("GET", "/auth/google/callback?" + urlencode({"code": code, "state": query["state"]}))
+    response = send("POST", "/auth/nickname", "username=member", FORM)
     cookie = dict(response.headers)["Set-Cookie"]
     assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=Lax" in cookie
     assert ">member<" in send("GET", "/").text

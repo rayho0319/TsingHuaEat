@@ -1,8 +1,4 @@
 """會員功能：帳號、評價、按讚、自訂群組。"""
-import hashlib
-import hmac
-import re
-import secrets
 from dataclasses import dataclass
 
 from . import db, hours
@@ -27,45 +23,33 @@ def find_user(user_id):
     return db.get().execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
 
 
-def _credentials(username, key):
-    username = username.strip()
-    if not 3 <= len(username) <= 32:
-        raise UserError("帳號要 3–32 字，請修改後再試")
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
-        raise UserError("無法處理密碼，請重新整理頁面後再試")
-    return username, key
+def find_google_user(google_id):
+    """回傳使用者 ID；第一次登入、還沒有帳號時回傳 None。"""
+    row = db.get().execute("SELECT id FROM users WHERE google_id = ?", (google_id,)).fetchone()
+    return row["id"] if row else None
 
 
-def _hash(key, salt):
-    """key 是瀏覽器用 PBKDF2 由密碼算出的 256 位元金鑰（見 app.js 的 deriveKey）。
-
-    耗時的運算已在瀏覽器完成，伺服器只需加鹽雜湊，避免資料庫外洩時金鑰可直接用來登入。
-    """
-    return f"{salt}${hashlib.sha256((salt + key).encode()).hexdigest()}"
-
-
-def register(username, key):
-    username, key = _credentials(username, key)
+def register(google_id, username):
+    username = " ".join(username.split())
+    if not 2 <= len(username) <= 20 or not username.isprintable():
+        raise UserError("暱稱要 2–20 字，請修改後再試")
     with db.get() as c:
+        # password 是舊版欄位；舊資料庫規定不可空白，所以填入空字串
         added = c.execute(
-            "INSERT INTO users(username, password) VALUES(?, ?) ON CONFLICT(username) DO NOTHING",
-            (username, _hash(key, secrets.token_hex(16))),
+            "INSERT INTO users(google_id, username, password) VALUES(?, ?, '') ON CONFLICT DO NOTHING",
+            (google_id, username),
         )
         if not added.rowcount:
-            raise UserError("這個帳號已被使用，請換一個")
+            # 同一個 Google 帳號重複送出時，直接使用已建立的帳號
+            existing = find_google_user(google_id)
+            if existing:
+                return existing
+            raise UserError("這個暱稱已被使用，請換一個")
         c.executemany(
             "INSERT INTO groups(user_id, name, kind) VALUES(?, ?, ?)",
             [(added.lastrowid, "我的最愛", "include"), (added.lastrowid, "不吃清單", "exclude")],
         )
     return added.lastrowid
-
-
-def login(username, key):
-    username, key = _credentials(username, key)
-    row = db.get().execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-    if not row or not hmac.compare_digest(row["password"], _hash(key, row["password"].partition("$")[0])):
-        raise UserError("帳號或密碼不正確，請再確認一次", 401)
-    return row["id"]
 
 
 # ---- 評價 ----
