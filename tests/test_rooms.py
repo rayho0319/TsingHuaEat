@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 import pytest
 from conftest import HTMX, sign_up
 from fakes import google_login
-from test_app import picks, toast
+from test_app import counts, picks, toast
 
-from tsinghua_eat import catalog, hours, rooms, weights
+from tsinghua_eat import catalog, db, hours, rooms, weights
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def votes(page, name):
 
 
 def drawable(page):
-    return int(re.search(r"合併後可以抽 <b>(\d+)", page)[1])
+    return counts(page)[1]
 
 
 def version(page):
@@ -70,7 +70,7 @@ def test_joining_needs_login_and_returns_to_the_room(app, client, room):
 
 def test_only_one_open_room_per_host(host, room):
     assert host.post("/rooms", headers=HTMX).headers["HX-Redirect"] == room
-    assert "回到房間" in host.get("/rooms").text and ">開房間<" not in host.get("/rooms").text
+    assert "回到房間" in host.get("/rooms").text and ">創建房間<" not in host.get("/rooms").text
 
 
 def test_choices_add_up(host, guest, joined):
@@ -83,8 +83,6 @@ def test_choices_add_up(host, guest, joined):
 
 def test_waiting_adds_up_as_a_prefix(host, guest, joined, app):
     with app.app_context():
-        from tsinghua_eat import db
-
         with db.get() as c:
             c.execute("UPDATE restaurants SET waiting = '中', lightness = '輕'")
     choose(host, joined, waiting="2", lightness="0")
@@ -118,13 +116,83 @@ def test_weight_follows_votes(app):
         rooms.Member(1, "a", catalog.Filters(budget=300, areas=("水木",)), None, frozenset()),
         rooms.Member(2, "b", catalog.Filters(budget=300, areas=("水木",), categories=("麵食",)), None, frozenset()),
     ]
-    options, asked = rooms.candidates(shops, people)
-    by_votes = dict((votes, r) for r, votes in options)
-    assert asked == 3 and sorted(by_votes) == [1, 2, 3]
+    options = rooms.candidates(shops, people)
+    by_votes = dict((votes, r) for r, votes in options.drawable)
+    assert options.asked == 3 and sorted(by_votes) == [1, 2, 3]
     assert by_votes[3].area_group == "水木" and by_votes[3].category == "麵食"
     # 只有一個人時，與一般抽選的比例相同
     assert weights.room_weight(2, 1) / weights.room_weight(1, 1) == weights.weight({"a": True, "b": True})
     assert weights.room_weight(4, 2) == weights.room_weight(2, 1)
+
+
+def merged(page):
+    return re.search(r"合併條件：([^<]*)", page)[1]
+
+
+def test_exact_matches_use_the_union_of_choices(host, guest, joined):
+    choose(host, joined, area="水木", category="麵食")
+    page = choose(guest, joined, area="小吃部")
+    assert merged(page) == "小吃部、水木｜麵食"
+    # 完全符合的店，與一個人自己選了聯集時相同
+    alone = host.get("/?applied=1&budget=300&area=水木&area=小吃部&category=麵食").text
+    assert counts(page) == counts(alone) and 0 < counts(page)[0] < counts(page)[1]
+    page = host.get(joined).text
+    assert f"只抽完全符合的 {counts(page)[0]} 家" in page and "只抽完全符合" not in guest.get(joined).text
+
+
+def test_waiting_and_lightness_ignore_members_without_limits(app, host, guest, joined):
+    with app.app_context(), db.get() as c:
+        c.execute("UPDATE restaurants SET waiting = '慢', lightness = '中'")
+        c.execute("UPDATE restaurants SET waiting = '快', lightness = '輕' WHERE id = 1")
+        c.execute("UPDATE restaurants SET waiting = '中', lightness = '重' WHERE id = 2")
+    # 另一人沒有限制，不會讓這一項失去作用
+    assert counts(choose(host, joined, waiting="1", lightness="0")) == [1, 1]
+    page = choose(guest, joined, waiting="2", lightness="2")
+    assert counts(page) == [2, 2] and merged(page) == "等待極快到中｜清淡程度輕或重"
+
+
+def test_candidate_groups_are_merged(host, guest, joined):
+    host.post("/groups/1/restaurants/1", headers=HTMX)
+    guest.post("/groups/3/restaurants/2", headers=HTMX)
+    choose(host, joined, group="1")
+    page = choose(guest, joined, group="3")
+    assert counts(page) == [2, 2] and merged(page) == "候選群組共 2 家"
+    # 只限制完全符合的店；其他人選的條件仍可放寬抽到
+    exact, relaxed = counts(choose(guest, joined, group="3", area="水木"))
+    assert exact <= 2 < relaxed
+
+
+def test_draw_only_exact_matches(host, guest, joined):
+    choose(host, joined, area="水木", category="麵食")
+    exact = counts(choose(guest, joined))[0]
+    for _ in range(3):
+        page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1"}).text
+        assert page.count("--angle") == exact and "這家符合其中 2 項" in page
+        spinning = page[page.index('class="actions"'):]
+        assert "再抽一次" in spinning and "hx-vals" in spinning
+    page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0"}).text
+    assert page.count("--angle") > exact and "hx-vals" not in page[page.index('class="actions"'):]
+
+
+def test_draw_says_it_relaxes(host, room):
+    page = choose(host, room, area="風雲樓", category="速食")
+    assert counts(page)[0] == 0 and "沒有店完全符合" in page
+    assert f"從放寬的 {counts(page)[1]} 家抽一家" in page and "只抽完全符合" not in page
+    assert host.post(room + "/draw", headers=HTMX, data={"exact": "1"}).status_code == 404
+
+
+def test_apply_saved_filters_in_room(host, guest, joined):
+    assert "還沒有儲存的條件" in host.get(joined + "/saved").text
+    host.post("/filters", headers=HTMX, data={"name": "午餐", "budget": "100", "area": "水木", "group": "1", "exclude": "0"})
+    assert "午餐" in host.get(joined + "/saved").text
+    response = host.post(joined + "/saved/1", headers=HTMX)
+    page = response.text
+    assert toast(response) == "條件已套用" and "close-modal" in response.headers["HX-Trigger"]
+    # 自己的表單會重新產生，票數也一起更新
+    assert 'id="roomFilters"' in page and 'value="水木" checked' in page and 'name="budget" value="100"' in page
+    assert votes(page, "area")[-4:] == [0, 1, 0, 0] and '<option value="1" selected>我的最愛' in page
+    assert "$100" in guest.get(joined).text and 'value="水木" checked' not in guest.get(joined).text
+    assert guest.post(joined + "/saved/1", headers=HTMX).status_code == 404  # 別人儲存的條件
 
 
 def test_polling_only_answers_when_something_changed(host, guest, joined):
@@ -156,7 +224,7 @@ def test_draw_without_candidates(app, host, room):
     response = host.post(room + "/draw", headers=HTMX)
     assert response.status_code == 404 and "沒有符合大家條件" in toast(response)
     page = host.get(room).text
-    assert "沒有店符合大家的條件" in page and picks(app) == 0
+    assert "沒有店符合大家的條件" in page and counts(page) == [0, 0] and picks(app) == 0
     assert not re.search(r">0<(section|p|/section|/a)", page)  # 沒有內容時不留下多餘的 0
 
 

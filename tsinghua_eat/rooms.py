@@ -1,7 +1,8 @@
 """一起選的房間：每位成員各自選條件，疊加後由房主抽選。
 
 任何人的必要條件都會生效：預算取最低、有人勾選營業中就只抽營業中、所有人的排除群組都跳過。
-其他條件算票數，餐廳每符合一位成員的一項條件就得一票。
+其他條件每一項取聯集，再像一般抽選一樣分成「完全符合」與「放寬候選」。
+權重依票數計算，餐廳每符合一位成員的一項條件就得一票。
 """
 import json
 import secrets
@@ -41,12 +42,12 @@ class Member:
     candidates: frozenset | None  # 候選群組的餐廳；沒有選群組時為 None
     excluded: frozenset
 
-    def votes(self, r):
-        """(得到的票數, 這位成員提出的條件數)"""
-        checks = list(catalog.preferences(r, self.filters).values())
+    def checks(self, r):
+        """這位成員設定的每項條件是否符合；沒有限制的條件不列入。"""
+        result = catalog.preferences(r, self.filters)
         if self.candidates is not None:
-            checks.append(r.id in self.candidates)
-        return sum(checks), len(checks)
+            result["候選群組"] = r.id in self.candidates
+        return result
 
 
 def now():
@@ -100,7 +101,7 @@ def _changed(c, room_id):
 
 
 def open_room(user_id, groups):
-    """開房間並回傳代碼；已經有進行中的房間時沿用。順便清除過期的房間。"""
+    """創建房間並回傳代碼；已經有進行中的房間時沿用。順便清除過期的房間。"""
     with db.get() as c:
         c.execute("DELETE FROM rooms WHERE expires_at <= ?", (now(),))
         row = c.execute("SELECT token FROM rooms WHERE host_id = ?", (user_id,)).fetchone()
@@ -267,26 +268,43 @@ def _excluded(people):
     return frozenset().union(*(m.excluded for m in people))
 
 
+@dataclass(frozen=True)
+class Options:
+    """可以抽的餐廳：[(餐廳, 票數), ...]。"""
+
+    exact: list  # 符合合併後的每一項條件
+    drawable: list  # 至少符合一項，也就是放寬候選（包含完全符合的店）
+    asked: int  # 所有人提出的條件總數
+
+
 def candidates(restaurants, people, moment=None):
-    """回傳 [(餐廳, 票數), ...] 與總條件數。有人提出條件時，沒有得票的餐廳不列入。"""
+    """同一項條件取所有人的聯集：符合其中一位設定的內容，就算符合那一項。"""
     shared = catalog.Filters(
         budget=min(m.filters.budget for m in people), open_now=any(m.filters.open_now for m in people)
     )
     excluded = _excluded(people)
-    result, asked = [], sum(m.votes(restaurants[0])[1] for m in people) if restaurants else 0
+    exact, drawable, asked = [], [], 0
     for r in catalog.available(restaurants, shared, moment=moment):
-        votes = sum(m.votes(r)[0] for m in people)
-        if r.id not in excluded and (votes or not asked):
-            result.append((r, votes))
-    return result, asked
+        if r.id in excluded:
+            continue
+        checks = [(name, ok) for m in people for name, ok in m.checks(r).items()]
+        asked = len(checks)
+        met = {name for name, ok in checks if ok}
+        votes = sum(ok for _, ok in checks)
+        if met == {name for name, _ in checks}:
+            exact.append((r, votes))
+        if met or not checks:
+            drawable.append((r, votes))
+    return Options(exact, drawable, asked)
 
 
 # ---- 抽選 ----
 
 
-def draw(room, restaurants, people):
-    """抽一家並存下轉盤，讓所有成員看到同樣的結果。"""
-    options, asked = candidates(restaurants, people)
+def draw(room, restaurants, people, exact=False):
+    """抽一家並存下轉盤，讓所有成員看到同樣的結果。exact 為真時只抽完全符合的店。"""
+    found = candidates(restaurants, people)
+    options = found.exact if exact else found.drawable
     spin = wheel.spin([(r, weights.room_weight(votes, len(people))) for r, votes in options])
     if spin is None:
         raise UserError("沒有符合大家條件的餐廳，請放寬預算或排除群組", 404)
@@ -295,7 +313,8 @@ def draw(room, restaurants, people):
         "slices": [(s.restaurant.id, round(s.start, 3), round(s.angle, 3)) for s in spin.slices],
         "rotation": spin.rotation,
         "votes": next(votes for r, votes in options if r is spin.winner),
-        "asked": asked,
+        "asked": found.asked,
+        "exact": exact,
     }
     wheel.record_pick(spin.winner.id)
     with db.get() as c:
@@ -305,10 +324,19 @@ def draw(room, restaurants, people):
         )
 
 
+@dataclass(frozen=True)
+class LastSpin:
+    spin: wheel.Spin
+    votes: int
+    asked: int
+    exact: bool  # 是否只從完全符合的店抽
+
+
 def last_spin(room, restaurants):
-    """還原最近一次抽選，回傳 (Spin, 票數, 總條件數)；還沒抽過時回傳 None。"""
+    """還原最近一次抽選；還沒抽過時回傳 None。"""
     if not room.result:
         return None
     result, by_id = json.loads(room.result), {r.id: r for r in restaurants}
     slices = [wheel.Slice(by_id[i], start, angle) for i, start, angle in result["slices"]]
-    return wheel.Spin(by_id[result["winner"]], slices, result["rotation"]), result["votes"], result["asked"]
+    spin = wheel.Spin(by_id[result["winner"]], slices, result["rotation"])
+    return LastSpin(spin, result["votes"], result["asked"], result.get("exact", False))

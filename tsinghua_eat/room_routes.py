@@ -1,7 +1,7 @@
 """房間的路由。畫面以定時詢問同步，每次異動後也會直接回傳最新的片段。"""
 from flask import Response, flash, g, request, url_for
 
-from . import catalog, friends, members, room_views, rooms
+from . import catalog, friends, members, room_views, rooms, saved
 from .members import UserError
 from .routes import bp, login_required, notify, render_page, user_id
 
@@ -26,7 +26,7 @@ def snapshot(room):
         "me": user_id(),
         "people": people,
         "tally": rooms.tally(people),
-        "options": rooms.candidates(shops, people)[0],
+        "options": rooms.candidates(shops, people),
         "last": rooms.last_spin(room, shops),
         "known": catalog.known_fields(shops),
         "contacts": {f.id for f in friends.all_for(user_id())},
@@ -56,7 +56,7 @@ def room(token):
     try:
         found = rooms.find(token, user_id())
     except UserError as error:
-        return show(room_views.message_page("找不到房間", f"{error}。請朋友重新開一間，再傳連結給你。")), 404
+        return show(room_views.message_page("找不到房間", f"{error}。請朋友重新創建一間，再傳連結給你。")), 404
     if not found.joined:
         return show(room_views.join_page(found, g.user))
     return show(room_views.room_page(**snapshot(found)[1], groups=members.groups(user_id())))
@@ -98,11 +98,34 @@ def room_filters(token):
     return live(token)
 
 
+@bp.get("/rooms/<token>/saved")
+@login_required
+def room_saved_filters(token):
+    found = rooms.find_joined(token, user_id())
+    return str(room_views.apply_menu(found, saved.all_for(user_id()), members.groups(user_id())))
+
+
+@bp.post("/rooms/<token>/saved/<int:saved_id>")
+@login_required
+def apply_saved_filter(token, saved_id):
+    """以儲存的條件取代自己目前的選擇，並重新產生自己的表單。"""
+    found, groups = rooms.find_joined(token, user_id()), members.groups(user_id())
+    rooms.set_filters(found, user_id(), saved.find(user_id(), saved_id).filters, groups)
+    room = rooms.find_joined(token, user_id())
+    state = snapshot(room)[1]
+    form = room_views.filter_form(
+        room, state["me"], state["people"], state["tally"], groups, state["known"], oob=True
+    )
+    fresh = room.spins > request.values.get("spins", room.spins, type=int)
+    events = {} if fresh else {"close-modal": True}  # 有新的抽選時，彈窗要留著播放轉盤
+    return notify(f"{form}{room_views.live(**state, fresh=fresh)}", toast="條件已套用", **events)
+
+
 @bp.post("/rooms/<token>/draw")
 @login_required
 def draw_room(token):
     found = rooms.find_joined(token, user_id(), host=True)
-    rooms.draw(found, catalog.all_restaurants(), rooms.members(found))
+    rooms.draw(found, catalog.all_restaurants(), rooms.members(found), exact="exact" in request.form)
     return live(token)
 
 
