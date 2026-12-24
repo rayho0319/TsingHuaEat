@@ -388,6 +388,52 @@ def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None)
     return sort_restaurants(matched, filters.sort)
 
 
+@dataclass(frozen=True)
+class Matches:
+    """目前條件下的家數，以及沒有店完全符合時的放寬建議。"""
+
+    exact: int  # 符合全部條件
+    drawable: int  # 至少符合一項偏好，也就是抽選的放寬候選
+    relaxations: list  # [(說明, Filters, 放寬後的家數), ...]
+
+
+def count_matches(restaurants, filters, groups=(), moment=None):
+    """計算抽選的家數，不受列表頁的搜尋文字影響。"""
+    moment = moment or hours.now()
+    exact = len(apply_filters(restaurants, filters, groups, use_search=False, moment=moment))
+    return Matches(
+        exact,
+        len(draw_candidates(restaurants, filters, groups, moment)),
+        [] if exact else relaxations(restaurants, filters, groups, use_search=False, moment=moment),
+    )
+
+
+def relaxations(restaurants, filters, groups=(), use_search=True, moment=None):
+    """只放寬一項條件就找得到店的做法；放寬後仍是 0 家的不列出。"""
+    moment = moment or hours.now()
+    default = Filters()
+
+    def matched(changed):
+        return apply_filters(restaurants, changed, groups, use_search, moment)
+
+    options = []
+    affordable = matched(replace(filters, budget=BUDGET_MAX))
+    if affordable and filters.budget < BUDGET_MAX:
+        # 只提高到剛好有店符合的金額；價格未知的店不受預算限制，不會讓這裡變成空的
+        lowest = min(r.price_min for r in affordable if r.has_price)
+        budget = -(-lowest // BUDGET_STEP) * BUDGET_STEP
+        options.append((f"放寬預算到 ${budget}", {"budget": budget}))
+    for text, name in (
+        ("放寬區域", "areas"), ("放寬種類", "categories"), ("放寬餐廳類型", "types"),
+        ("放寬等待時間", "waiting"), ("放寬清淡程度", "lightness"),
+        ("包含休息中的店", "open_now"), ("放寬候選群組", "group"), ("清除搜尋文字", "search"),
+    ):
+        if getattr(filters, name) != getattr(default, name) and (use_search or name != "search"):
+            options.append((text, {name: getattr(default, name)}))
+    changed = [(text, replace(filters, page=1, **change)) for text, change in options]
+    return [(text, f, count) for text, f in changed if (count := len(matched(f)))]
+
+
 def draw_candidates(restaurants, filters, groups=(), moment=None, position=None, exact=False):
     """抽選：符合必要條件，且至少符合一項偏好。回傳 [(餐廳, 權重), ...]。
 

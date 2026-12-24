@@ -34,7 +34,7 @@ button { cursor: pointer; }
 .wrap { width: 100%; max-width: 1120px; margin-inline: auto; padding-inline: 16px; }
 .muted { color: var(--muted); font-size: 14px; }
 .empty { padding: 40px 0; color: var(--muted); }
-.empty button, .empty a { margin-top: 16px; }
+.empty button, .empty > a { margin-top: 16px; }
 .narrow { max-width: 480px; padding-block: 32px; }
 .narrow h1 { margin-bottom: 12px; }
 .policy { max-width: 680px; }
@@ -105,6 +105,11 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .pitch .pick { min-height: 58px; padding: 10px 26px; font-size: 20px; }
 .pitch .quiet { min-height: 58px; }
 .pick-hint { width: 100%; font-size: 15px; }
+.match-counts { display: flex; flex-wrap: wrap; gap: 2px 18px; width: 100%; font-weight: 600; }
+.match-counts b { color: var(--red); font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.relax { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.relax .secondary { padding-inline: 12px; font-size: 15px; }
+.panel-note { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; }
 .match-note { margin-bottom: 14px; font-weight: 600; }
 .no-match { padding: 14px 16px; border: 1px solid var(--red); }
 .conditions { border: 2px solid var(--red); background: var(--slip); }
@@ -282,9 +287,9 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .browse > h1 { grid-column: 1 / -1; }
     .toolbar, .browse-main { grid-column: 2; }
     .filter-toggle { display: none; }
-    #filterPanel .pick { position: sticky; bottom: 0; }
+    #panelPick { position: sticky; bottom: 0; z-index: 1; background: var(--slip); }
     #filterPanel { scrollbar-width: thin; }
-    #filterPanel, #filterPanel:not(.open) { display: block; grid-column: 1; grid-row: 2 / span 2; position: sticky; top: 84px; max-height: calc(100dvh - 100px); overflow: auto; }
+    #filterPanel, #filterPanel:not(.open) { display: block; grid-column: 1; grid-row: 2 / span 2; position: sticky; top: 84px; max-height: calc(100dvh - 170px); overflow: auto; }
 }
 
 /* 滑鼠操作不需要觸控大小的間距 */
