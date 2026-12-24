@@ -116,6 +116,10 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .field-row strong { color: var(--red); font-size: 20px; font-weight: 900; line-height: 1.3; font-variant-numeric: tabular-nums; }
 /* 負邊距讓上下文字靠近滑桿，仍保留 36px 的觸控範圍 */
 .conditions input[type=range] { position: relative; display: block; width: calc(100% - 24px); margin: -5px 12px; }
+/* 清淡程度是三選一，不是累進，所以軌道不填色 */
+#lightness { appearance: none; background: linear-gradient(var(--line) 0 0) center / 100% 6px no-repeat; }
+#lightness::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--red); }
+#lightness::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--red); }
 .range-label { display: flex; justify-content: space-between; padding: 0 12px 7px; color: var(--muted); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .range-label span { min-width: 2em; text-align: center; }
 .range-label span:first-child { text-align: left; }
@@ -137,6 +141,10 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .conditions select:focus-visible { outline-offset: -3px; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
 .open-now, .nearby { border-bottom: 1px solid var(--line); }
+.fields-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fields-group > div { display: flex; flex-direction: column; }
+.fields-group > div + div { border-left: 1px solid var(--line); }
+.fields-group select { flex: 1; overflow: clip; overflow-clip-margin: content-box; } /* 群組名稱太長時不蓋到箭頭 */
 
 /* ---- 菜單列：左店名、右價格，整列可點 ---- */
 .menu { display: grid; grid-template-columns: minmax(0, 1fr); margin: 12px 0 0; padding: 0; border-block: 2px solid var(--red); list-style: none; }
@@ -260,12 +268,13 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .picker .panel-head, .picker .fields-group { grid-column: 1 / -1; }
     .picker .fields-chips { border-left: 1px solid var(--line); }
     .picker .fields-chips > :first-child legend { border-top: 0; }
-    .fields-group { display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid var(--line); }
-    .fields-group .field { display: flex; align-items: center; grid-column: auto; width: auto; border-top: 0; }
-    .fields-group select { border-block: 0; }
-    .fields-group .switch { grid-column: 1 / -1; border-top: 1px solid var(--line); }
-    .picker .fields-group { grid-template-columns: auto minmax(0, 1fr) 50%; }
-    .picker .fields-group .switch { grid-column: auto; border-top: 0; border-left: 1px solid var(--line); }
+    .fields-group { grid-template-columns: minmax(0, 1fr); }
+    .fields-group > div { flex-direction: row; border-top: 1px solid var(--line); }
+    .fields-group > div + div { border-left: 0; }
+    .fields-group .field { display: flex; flex: none; align-items: center; width: auto; border-top: 0; }
+    .fields-group select { min-width: 0; border-block: 0; }
+    .picker .fields-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .picker .fields-group > div + div { border-left: 1px solid var(--line); }
     .picker .chips:last-child { border-bottom: 1px solid var(--line); }
     .menu { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
     .browse { grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 16px 32px; align-items: start; }
