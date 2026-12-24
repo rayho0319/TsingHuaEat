@@ -2,7 +2,7 @@
 
 線上版：<https://tsinghua-eat.the-eat.workers.dev>
 
-幫清大學生決定今天吃什麼：依預算、區域、種類篩選校內餐廳，或用轉盤隨機選一家。這是課程專案原型。完整功能說明請見 [SPEC.md](SPEC.md)。
+幫清大學生決定今天吃什麼：依預算、區域、種類篩選校內餐廳，或用轉盤隨機選一家，也能開房間和朋友一起選。這是課程專案原型。完整功能說明請見 [SPEC.md](SPEC.md)。
 
 ## 執行
 
@@ -58,6 +58,8 @@ python app.py
 | `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |
 | `tsinghua_eat/saved.py` | 儲存的篩選條件 |
+| `tsinghua_eat/friends.py` | 好友 |
+| `tsinghua_eat/rooms.py`、`room_views.py`、`room_routes.py` | 一起選的房間：疊加條件與同步、畫面、路由 |
 | `tsinghua_eat/google.py` | Google 登入 |
 | `tsinghua_eat/db.py` | 資料庫連線與資料表 |
 | `tsinghua_eat/d1.py` | Cloudflare D1 資料庫連線 |

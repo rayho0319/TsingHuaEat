@@ -1,0 +1,144 @@
+"""房間的路由。畫面以定時詢問同步，每次異動後也會直接回傳最新的片段。"""
+from flask import Response, flash, g, request, url_for
+
+from . import catalog, friends, members, room_views, rooms
+from .members import UserError
+from .routes import bp, login_required, notify, render_page, user_id
+
+
+def show(content):
+    return render_page("rooms", content, catalog.Filters())
+
+
+def go(endpoint, message=None, **values):
+    """讓瀏覽器換頁。"""
+    if message:
+        flash(message)
+    return Response(headers={"HX-Redirect": url_for(endpoint, **values)})
+
+
+def snapshot(room):
+    """房間目前的狀態，供整頁與同步片段共用。"""
+    shops = catalog.all_restaurants()
+    people = rooms.members(room)
+    return shops, {
+        "room": room,
+        "me": user_id(),
+        "people": people,
+        "tally": rooms.tally(people),
+        "options": rooms.candidates(shops, people)[0],
+        "last": rooms.last_spin(room, shops),
+        "known": catalog.known_fields(shops),
+        "contacts": {f.id for f in friends.all_for(user_id())},
+    }
+
+
+def live(token):
+    room = rooms.find_joined(token, user_id())
+    fresh = room.spins > request.values.get("spins", room.spins, type=int)
+    return str(room_views.live(**snapshot(room)[1], fresh=fresh))
+
+
+@bp.get("/rooms", endpoint="rooms")
+def rooms_page():
+    mine = (rooms.joined_by(user_id()), rooms.invited_to(user_id())) if g.user else ([], [])
+    return show(room_views.rooms_page(g.user, *mine))
+
+
+@bp.post("/rooms")
+@login_required
+def open_room():
+    return go("main.room", token=rooms.open_room(user_id(), members.groups(user_id())))
+
+
+@bp.get("/rooms/<token>")
+def room(token):
+    try:
+        found = rooms.find(token, user_id())
+    except UserError as error:
+        return show(room_views.message_page("找不到房間", f"{error}。請朋友重新開一間，再傳連結給你。")), 404
+    if not found.joined:
+        return show(room_views.join_page(found, g.user))
+    return show(room_views.room_page(**snapshot(found)[1], groups=members.groups(user_id())))
+
+
+@bp.get("/rooms/<token>/live")
+def room_live(token):
+    try:
+        found = rooms.find(token, user_id())
+    except UserError as error:
+        return go("main.rooms", str(error))
+    if not found.joined:
+        return go("main.rooms", "你已被移出房間" if found.kicked else "你已離開房間")
+    if request.args.get("version", type=int) == found.version:
+        return Response(status=204)
+    return live(token)
+
+
+@bp.post("/rooms/<token>/join")
+@login_required
+def join_room(token):
+    rooms.join(rooms.find(token, user_id()), user_id(), members.groups(user_id()))
+    return go("main.room", token=token)
+
+
+@bp.delete("/rooms/<token>")
+@login_required
+def leave_room(token):
+    found = rooms.find_joined(token, user_id())
+    rooms.leave(found, user_id())
+    return go("main.rooms", "房間已關閉" if found.host_id == user_id() else "已離開房間")
+
+
+@bp.post("/rooms/<token>/filters")
+@login_required
+def room_filters(token):
+    found = rooms.find_joined(token, user_id())
+    rooms.set_filters(found, user_id(), catalog.Filters.from_args(request.form), members.groups(user_id()))
+    return live(token)
+
+
+@bp.post("/rooms/<token>/draw")
+@login_required
+def draw_room(token):
+    found = rooms.find_joined(token, user_id(), host=True)
+    rooms.draw(found, catalog.all_restaurants(), rooms.members(found))
+    return live(token)
+
+
+@bp.delete("/rooms/<token>/members/<int:member_id>")
+@login_required
+def kick_member(token, member_id):
+    rooms.kick(rooms.find_joined(token, user_id(), host=True), member_id)
+    return live(token)
+
+
+@bp.get("/rooms/<token>/qr")
+@login_required
+def room_qr(token):
+    return str(room_views.qr_code(rooms.find_joined(token, user_id())))
+
+
+@bp.get("/rooms/<token>/friends")
+@login_required
+def room_friends(token):
+    found = rooms.find_joined(token, user_id())
+    member_ids = {m.id for m in rooms.members(found)}
+    return str(room_views.friend_picker(found, friends.accepted(user_id()), member_ids, rooms.invited_ids(found)))
+
+
+@bp.post("/rooms/<token>/invites/<int:friend_id>")
+@login_required
+def invite_friend(token, friend_id):
+    found = rooms.find_joined(token, user_id())
+    if friend_id not in {f.id for f in friends.accepted(user_id())}:
+        raise UserError("只能邀請好友", 403)
+    rooms.invite(found, user_id(), friend_id)
+    return notify("已邀請", toast="邀請已送出")
+
+
+@bp.delete("/rooms/<token>/invites")
+@login_required
+def decline_room(token):
+    rooms.decline(rooms.find(token, user_id()), user_id())
+    return go("main.rooms", "已拒絕邀請")

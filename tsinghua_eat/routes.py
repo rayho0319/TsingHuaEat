@@ -7,7 +7,7 @@ from flask import (
     Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
 )
 
-from . import catalog, google, members, places, saved, views, wheel
+from . import catalog, friends, google, members, places, saved, views, wheel
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -64,7 +64,7 @@ def get_restaurant(restaurant_id):
 
 
 def render_page(tab, content, filters):
-    message = next(iter(get_flashed_messages()), None)
+    message = next(reversed(get_flashed_messages()), None)  # 只顯示最新的一則
     return str(views.page(tab, filters, g.user, content, message))
 
 
@@ -108,7 +108,9 @@ def restaurants():
 def account():
     filters = catalog.Filters.from_args(request.args)
     content = (
-        views.account_page(g.user, members.groups(user_id()), saved.all_for(user_id()))
+        views.account_page(
+            g.user, members.groups(user_id()), saved.all_for(user_id()), friends.all_for(user_id()), filters
+        )
         if g.user
         else views.account_intro()
     )
@@ -296,7 +298,54 @@ def delete_saved_filter(saved_id):
     return notify(toast="條件已刪除", **CATALOG_CHANGED)
 
 
+# ---- 好友 ----
+
+
+@bp.get("/friends/new")
+@login_required
+def friend_form():
+    return str(views.friend_form())
+
+
+@bp.post("/friends")
+@login_required
+def add_friend_by_name():
+    done = friends.add_by_name(user_id(), request.form.get("name", ""))
+    toast = "已成為好友" if done else "已送出好友邀請"
+    return notify(toast=toast, **CATALOG_CHANGED, **{"close-modal": True})
+
+
+@bp.post("/friends/<int:friend_id>")
+@login_required
+def add_friend(friend_id):
+    """送出或接受邀請。回傳的文字會取代房間裡的「加好友」按鈕。"""
+    done = friends.add(user_id(), friend_id)
+    text = "已成為好友" if done else "已送出好友邀請"
+    return notify(text, toast=text, **CATALOG_CHANGED)
+
+
+@bp.delete("/friends/<int:friend_id>")
+@login_required
+def remove_friend(friend_id):
+    friends.remove(user_id(), friend_id)
+    return notify(toast="好友名單已更新", **CATALOG_CHANGED)
+
+
 # ---- 帳號 ----
+
+
+@bp.get("/account/name")
+@login_required
+def nickname_form():
+    return str(views.nickname_form(g.user))
+
+
+@bp.post("/account/name")
+@login_required
+def rename_user():
+    members.rename_user(user_id(), request.form.get("username", ""))
+    flash("暱稱已更新")
+    return Response(headers={"HX-Refresh": "true"})
 
 
 def callback_url():

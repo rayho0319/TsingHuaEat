@@ -25,6 +25,7 @@ SUBMIT = {"hx-disabled-elt": "find button"}  # 送出期間停用按鈕，避免
 ICONS = {
     "home": "M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01",
     "restaurants": "M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2",
+    "rooms": "M8.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c.6-3.5 2.7-5 5.5-5s4.9 1.5 5.5 5M16 11a2.5 2.5 0 1 0 0-5M16.5 14c2.3.2 3.9 1.7 4.5 4.5",
     "account": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20.5c.8-4 4-5.5 8-5.5s7.2 1.5 8 5.5",
 }
 
@@ -64,7 +65,7 @@ def page(tab, filters, user, content, message=None):
             header[
                 div(".wrap.bar")[
                     a(".brand", href=url_for("main.home") + filters.query(), translate="no")["清華吃"],
-                    nav_links(tab, filters),
+                    nav_links(tab, filters, user),
                     account(user, filters),
                 ]
             ],
@@ -79,15 +80,19 @@ def page(tab, filters, user, content, message=None):
     ]
 
 
-def nav_links(tab, filters):
+def nav_links(tab, filters, user):
     """寬螢幕顯示在頂欄，手機固定在畫面底部。"""
-    tabs = (("home", "抽一家"), ("restaurants", "餐廳列表"), ("account", "帳號"))
+    tabs = (("home", "抽一家"), ("restaurants", "餐廳列表"), ("rooms", "一起選"), ("account", "帳號"))
+    waiting = {"rooms": user["room_invites"], "account": user["friend_requests"]} if user else {}
     return nav("#nav.main-nav", aria_label="主選單")[
         (
             a(
                 href=url_for(f"main.{name}") + filters.query(),
                 aria_current="page" if name == tab else None,
-            )[svg(viewBox="0 0 24 24", aria_hidden="true")[path(d=ICONS[name])], text]
+            )[svg(viewBox="0 0 24 24", aria_hidden="true")[path(d=ICONS[name])],
+                text,
+                waiting.get(name, 0) > 0 and span(".badge", aria_label=f"{waiting[name]} 個新邀請")[str(waiting[name])],
+            ]
             for name, text in tabs
         )
     ]
@@ -263,11 +268,6 @@ def up_to(levels):
 
 def filter_fields(filters, groups, known, nearby=True):
     """首頁、餐廳列表與編輯條件共用的篩選欄位。"""
-    includes = {"": "全部餐廳"} | {g.id: g.name for g in groups if not g.is_exclude}
-    excludes = {g.id: g.name for g in groups if g.is_exclude}
-    # 還沒有排除群組時不送出 0，之後登入或建立群組才會自動套用
-    none = 0 if excludes else ""
-    excluded = catalog.excluded_group(filters, groups)
     return fragment[
         div(".fields-main")[
             label(".switch.open-now")[
@@ -296,16 +296,25 @@ def filter_fields(filters, groups, known, nearby=True):
             chips("種類", "category", catalog.CATEGORIES, filters.categories),
             "type" in known and chips("餐廳類型", "type", catalog.TYPES, filters.types),
         ],
-        div(".fields-group")[
-            div[
-                label(".field", for_="groupFilter")["候選群組"],
-                select("#groupFilter", name="group")[options(includes, filters.group)],
-            ],
-            div[
-                label(".field", for_="excludeFilter")["排除群組"],
-                select("#excludeFilter", name="exclude")[
-                    options({none: "無"} | excludes, excluded.id if excluded else none)
-                ],
+        group_fields(filters, groups),
+    ]
+
+
+def group_fields(filters, groups, everything="全部餐廳"):
+    includes = {"": everything} | {g.id: g.name for g in groups if not g.is_exclude}
+    excludes = {g.id: g.name for g in groups if g.is_exclude}
+    # 還沒有排除群組時不送出 0，之後登入或建立群組才會自動套用
+    none = 0 if excludes else ""
+    excluded = catalog.excluded_group(filters, groups)
+    return div(".fields-group")[
+        div[
+            label(".field", for_="groupFilter")["候選群組"],
+            select("#groupFilter", name="group")[options(includes, filters.group)],
+        ],
+        div[
+            label(".field", for_="excludeFilter")["排除群組"],
+            select("#excludeFilter", name="exclude")[
+                options({none: "無"} | excludes, excluded.id if excluded else none)
             ],
         ],
     ]
@@ -455,10 +464,13 @@ def spin_result(spin, filters, position=None, exact=False):
             hx_post=url_for("main.pick") + filters.query(),
         )["再抽一次"],
     ]
+    return spin_view(spin, match_note(spin.winner, filters, position), actions)
+
+
+def spin_view(spin, note, actions):
     if not spin.slices:
         return div(".spin")[
-            ticket(spin.winner), match_note(spin.winner, filters, position),
-            p(".muted")["符合條件的只有這家店，不用轉了。"], actions,
+            ticket(spin.winner), note, p(".muted")["符合條件的只有這家店，不用轉了。"], actions,
         ]
     return div(".spin")[
         div(".stage")[
@@ -473,7 +485,7 @@ def spin_result(spin, filters, position=None, exact=False):
             ]
         ],
         len({round(s.angle, 3) for s in spin.slices}) > 1 and p(".muted")["格子越大，越容易抽中。"],
-        div(".after-spin")[match_note(spin.winner, filters, position), actions],
+        div(".after-spin")[note, actions],
     ]
 
 
@@ -798,18 +810,22 @@ def saved_card(s, groups):
 # ---- 帳號頁 ----
 
 
-def account_page(user, groups, saved_filters):
+def account_page(user, groups, saved_filters, friends, filters):
     return div(".wrap.account-page")[
         div(".page-head")[
             div[h1["帳號"], p["暱稱：", b(translate="no")[user["username"]]]],
-            button(".secondary", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
+            div(".actions")[
+                button(".secondary", MODAL, type="button", hx_get=url_for("main.nickname_form"))["改暱稱"],
+                button(".secondary", type="button", hx_post=url_for("main.logout"), **SILENT)["登出"],
+            ],
         ],
         div(
             "#mine",
             # 群組與條件互相影響（改名、刪除），所以一起更新
-            hx_get=url_for("main.account"),
+            hx_get=url_for("main.account") + filters.query(),
             hx_trigger="catalog-changed from:body",
             hx_select="#mine",
+            hx_select_oob="#nav",  # 更新好友邀請數
             hx_swap="outerHTML",
             hx_disinherit="*",
         )[
@@ -830,7 +846,58 @@ def account_page(user, groups, saved_filters):
                     or p(".empty")["還沒有群組。建立一個，把常吃的餐廳收在一起。"]
                 ],
             ],
+            section[
+                div(".page-head")[
+                    h2["好友"],
+                    button(".primary", MODAL, type="button", hx_get=url_for("main.friend_form"))["加好友"],
+                ],
+                div(".groups")[
+                    # 等你回覆的邀請排在最前面
+                    [friend_card(f) for f in sorted(friends, key=lambda f: not f.incoming)]
+                    or p(".empty")["還沒有好友。加了好友，開房間時可以直接邀請。"]
+                ],
+            ],
         ],
+    ]
+
+
+def friend_card(f):
+    status = "想加你為好友" if f.incoming else None if f.accepted else "等待對方接受"
+    action, question = (
+        ("拒絕", None) if f.incoming else ("刪除", f"要刪除好友「{f.username}」嗎？") if f.accepted else ("取消邀請", None)
+    )
+    url = url_for("main.add_friend", friend_id=f.id)
+    return div(".group")[
+        div[h3(translate="no")[f.username], status and p[status]],
+        f.incoming and button(".primary", type="button", hx_post=url, **SILENT)["接受"],
+        button(
+            ".link", type="button", hx_delete=url, hx_confirm=question, aria_label=f"{action}：{f.username}", **SILENT
+        )[action],
+    ]
+
+
+def friend_form():
+    return form(SILENT | SUBMIT, hx_post=url_for("main.add_friend_by_name"))[
+        h2["加好友"],
+        p(".muted")["輸入對方的完整暱稱，對方接受後就會成為好友。"],
+        label(".field", for_="friendName")["對方的暱稱"],
+        input("#friendName", type="text", name="name", maxlength="20", required=True, autocomplete="off", spellcheck="false"),
+        form_error(),
+        button(".primary.full")["送出邀請"],
+    ]
+
+
+def nickname_form(user):
+    return form(SILENT | SUBMIT, hx_post=url_for("main.rename_user"))[
+        h2["改暱稱"],
+        p(".muted")["暱稱會公開顯示，已經留下的評價也會一起更新。"],
+        label(".field", for_="newNickname")["暱稱（2–20 字）"],
+        input(
+            "#newNickname", type="text", name="username", value=user["username"], autocomplete="off",
+            spellcheck="false", minlength="2", maxlength="20", required=True,
+        ),
+        form_error(),
+        button(".primary.full")["儲存"],
     ]
 
 
@@ -871,10 +938,13 @@ PRIVACY = (
         "Google 帳號識別碼：Google 提供的一串代號，只用來確認是同一個人登入。",
         "你取的暱稱，以及你留下的評分、評論、評價時間和按讚。",
         "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。",
+        "你的好友名單與好友邀請。",
+        "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 3 小時，過期後會在有人開新房間時刪除。",
         "每家餐廳被抽中的總次數，不會記錄是誰抽的。",
     )),
     ("我們不會取得的資料", ("你在 Google 上的姓名、信箱、頭像和密碼。",)),
-    ("公開的內容", ("暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組和儲存的條件只有你自己看得到。",)),
+    ("公開的內容", ("暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組、儲存的條件和好友名單只有你自己看得到。",
+        "在房間裡，其他成員會看到你的暱稱、每個選項的人數、預算最低的人是誰，以及抽選結果；看不到你其他的選擇和群組內容。",)),
     ("位置", ("只有在你勾選「離我越近，越容易抽中」並同意後才會取得，用來計算當次抽選的距離，不會儲存。",)),
     ("Cookie", ("只使用維持登入和顯示提示所需的 Cookie，沒有廣告或追蹤用途。",)),
     ("資料的使用與存放", (
