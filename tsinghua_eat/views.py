@@ -37,7 +37,8 @@ BROWSER_MESSAGES = {
     "offline": "連線失敗，請稍後再試",
     "title": "清華吃",
     "invite": "一起選等一下要吃什麼",
-    "copied": "連結已複製",
+    "copied": "已複製",
+    "copyFailed": "無法複製，請自行選取文字",
     "shareFailed": "無法使用，請改用 QR Code 或邀請好友",
     "needsHttps": "定位需要 HTTPS 網址，這次不計算距離",
     "noPermission": "沒有定位權限，這次不計算距離",
@@ -828,12 +829,17 @@ def name_field(value=""):
     ]
 
 
-def save_filter_form(filters, groups):
+def save_filter_form(filters, groups, saved_filters):
+    targets = {"": t("新增一組條件")} | {s.id: t("覆蓋「{name}」", name=s.name) for s in saved_filters}
     return form(SILENT | SUBMIT, hx_post=url_for("main.create_saved_filter"))[
         h2[t("儲存條件")],
         p(".muted")[describe(filters, groups)],
         (input(type="hidden", name=k, value=str(v)) for k, v in filters.pairs()),
-        name_field(),
+        saved_filters and fragment[
+            label(".field", for_="saveTarget")[t("儲存方式")],
+            select("#saveTarget", name="target")[options(targets, "")],
+        ],
+        fieldset("#newFilter")[name_field()],  # 選擇覆蓋時由 app.js 隱藏
         form_error(),
         button(".primary.full")[t("儲存")],
     ]
@@ -867,7 +873,7 @@ def saved_card(s, groups):
 # ---- 帳號頁 ----
 
 
-def account_page(user, groups, saved_filters, friends, filters):
+def account_page(user, groups, saved_filters, friends, friend_code, filters):
     return div(".wrap.account-page")[
         div(".page-head")[
             div[h1[t("帳號")], p[t("暱稱："), b(translate="no")[user["username"]]]],
@@ -904,10 +910,8 @@ def account_page(user, groups, saved_filters, friends, filters):
                 ],
             ],
             section[
-                div(".page-head")[
-                    h2[t("好友")],
-                    button(".primary", MODAL, type="button", hx_get=url_for("main.friend_form"))[t("加好友")],
-                ],
+                div(".page-head")[h2[t("好友")]],
+                friend_codes(friend_code),
                 div(".groups")[
                     # 等你回覆的邀請排在最前面
                     [friend_card(f) for f in sorted(friends, key=lambda f: not f.incoming)]
@@ -933,14 +937,31 @@ def friend_card(f):
     ]
 
 
-def friend_form():
-    return form(SILENT | SUBMIT, hx_post=url_for("main.add_friend_by_name"))[
-        h2[t("加好友")],
-        p(".muted")[t("輸入對方的完整暱稱，對方接受後就會成為好友。")],
-        label(".field", for_="friendName")[t("對方的暱稱")],
-        input("#friendName", type="text", name="name", maxlength="20", required=True, autocomplete="off", spellcheck="false"),
-        form_error(),
-        button(".primary.full")[t("送出邀請")],
+def friend_codes(code):
+    """自己的好友代碼，以及輸入對方代碼的欄位。"""
+    shown = f"{code[:3]}-{code[3:]}"
+    return div(".friend-codes")[
+        h3[t("你的好友代碼")],
+        div(".code-row")[
+            strong(".code", translate="no")[shown],
+            button(".secondary", type="button", data_copy=shown)[t("複製")],
+            button(
+                ".secondary", type="button", hx_post=url_for("main.renew_friend_code"),
+                hx_confirm=t("要換一組新代碼嗎？舊的代碼會立即失效，現有的好友不受影響。"), **SILENT,
+            )[t("換新代碼")],
+        ],
+        form(SILENT | SUBMIT, hx_post=url_for("main.add_friend_by_code"))[
+            label(for_="friendCode")[t("加好友")],
+            div(".code-row")[
+                input(
+                    "#friendCode.code", type="text", name="code", required=True, placeholder="XXX-XXX",
+                    pattern="[A-Za-z]{3}-?[A-Za-z]{3}", title=t("好友代碼是 6 個英文字母"),
+                    autocomplete="off", autocapitalize="characters", spellcheck="false",
+                ),
+                button(".primary")[t("送出邀請")],
+            ],
+            form_error(),
+        ],
     ]
 
 
@@ -996,7 +1017,7 @@ PRIVACY = (
         "你取的暱稱，以及你留下的評分、評論、評價時間和按讚。",
         "你每次送出或更新評價的時間，用來計算人氣排名和防止洗評論。",
         "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。",
-        "你的好友名單與好友邀請。",
+        "你的好友代碼、好友名單與好友邀請。",
         "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 3 小時，過期後會在有人創建新房間時刪除。",
         "每家餐廳被抽中的總次數，不會記錄是誰抽的。",
     )),

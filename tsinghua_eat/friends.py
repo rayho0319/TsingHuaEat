@@ -1,8 +1,13 @@
-"""好友：以暱稱送出邀請，對方接受後成為好友。每一對使用者只有一筆紀錄。"""
+"""好友：以好友代碼送出邀請，對方接受後成為好友。每一對使用者只有一筆紀錄。"""
+import re
+import secrets
 from dataclasses import dataclass
 
 from . import db
 from .members import UserError
+
+CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXYZ"  # 不用母音，避免湊出不雅的單字
+CODE_LENGTH = 6
 
 
 @dataclass(frozen=True)
@@ -48,11 +53,30 @@ def add(user_id, other_id):
     return bool(row["accepted"])
 
 
-def add_by_name(user_id, username):
-    name = " ".join(username.split())
-    row = db.get().execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone()
+def my_code(user_id):
+    """使用者的好友代碼；還沒有時產生一組。"""
+    row = db.get().execute("SELECT friend_code FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["friend_code"] or renew_code(user_id)
+
+
+def renew_code(user_id):
+    """換一組新的代碼，舊的立即失效。"""
+    while True:
+        code = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
+        with db.get() as c:
+            # 與別人的代碼重複時不會更新，再抽一組
+            if c.execute("UPDATE OR IGNORE users SET friend_code = ? WHERE id = ?", (code, user_id)).rowcount:
+                return code
+
+
+def add_by_code(user_id, text):
+    """不分大小寫，也不管有沒有輸入中間的「-」。"""
+    code = re.sub(r"[\s-]", "", text).upper()
+    if not re.fullmatch(rf"[A-Z]{{{CODE_LENGTH}}}", code):
+        raise UserError("好友代碼是 6 個英文字母")
+    row = db.get().execute("SELECT id FROM users WHERE friend_code = ?", (code,)).fetchone()
     if row is None:
-        raise UserError("找不到這個暱稱，請確認有沒有打錯", 404)
+        raise UserError("找不到這個好友代碼，請確認有沒有打錯", 404)
     return add(user_id, row["id"])
 
 

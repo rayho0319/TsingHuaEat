@@ -113,3 +113,18 @@ def test_saved_filters_are_private(app, member):
     save(other)
     assert "候選：全部餐廳" in descriptions(other)[0] and "排除：不吃清單" in descriptions(other)[0]
     assert "我的最愛" in descriptions(member)[0]
+
+
+def test_saving_can_overwrite_existing_conditions(app, member):
+    assert 'name="target"' not in member.get("/filters/new").text  # 還沒有可以覆蓋的條件
+    save(member)
+    save(member, "晚餐")
+    form = member.get("/filters/new?applied=1&budget=200").text
+    assert "新增一組條件" in form and '<option value="1">覆蓋「下課」' in form
+    response = member.post("/filters", headers=HTMX, data={"target": "1", "budget": "200", "area": "風雲樓", "group": "1"})
+    assert toast(response) == "已覆蓋「下課」"
+    first, second = descriptions(member)
+    assert first.startswith("預算 $200｜風雲樓｜候選：我的最愛") and second.startswith("預算 $100")
+    assert toast(save(member, "宵夜", target="")) == "條件已儲存" and len(descriptions(member)) == 3
+    other = sign_up(app, "other")
+    assert other.post("/filters", headers=HTMX, data={"target": "1"}).status_code == 404

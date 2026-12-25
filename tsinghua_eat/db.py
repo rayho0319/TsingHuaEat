@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS users(
     id INTEGER PRIMARY KEY,
     google_id TEXT,
     username TEXT UNIQUE NOT NULL,
-    password TEXT NOT NULL DEFAULT ''  -- 舊版的密碼登入，已不使用
+    password TEXT NOT NULL DEFAULT '',  -- 舊版的密碼登入，已不使用
+    friend_code TEXT  -- 加好友用的代碼，第一次開啟帳號頁時產生
 );
 CREATE TABLE IF NOT EXISTS restaurants(
     id INTEGER PRIMARY KEY,
@@ -95,6 +96,7 @@ CREATE TABLE IF NOT EXISTS room_invites(
 """
 INDEXES = """
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_id ON users(google_id);
+CREATE UNIQUE INDEX IF NOT EXISTS users_friend_code ON users(friend_code);
 CREATE INDEX IF NOT EXISTS review_events_shop ON review_events(restaurant_id, created_at);
 """
 # 新增 review_events 之前就有的評價，各補一次紀錄；可以重複執行
@@ -139,6 +141,8 @@ def init():
         for column, kind in added.items():
             if column not in columns:
                 c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
-        if "google_id" not in {row["name"] for row in c.execute("PRAGMA table_info(users)")}:
-            c.execute("ALTER TABLE users ADD COLUMN google_id TEXT")
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(users)")}
+        for column in ("google_id", "friend_code"):
+            if column not in columns:
+                c.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
         c.executescript(INDEXES + BACKFILL)

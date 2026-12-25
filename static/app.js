@@ -51,8 +51,23 @@ document.addEventListener('click', async e => {
             showToast(messages.copied);
         }
     } catch (error) {
-        if (error.name !== 'AbortError') showToast(messages.shareFailed);
+        if (error.name !== 'AbortError') showToast(button.closest('.friend-codes') ? messages.copyFailed : messages.shareFailed);
     }
+});
+
+// 儲存條件：選擇覆蓋時不需要名稱
+document.addEventListener('change', e => {
+    if (e.target.id !== 'saveTarget') return;
+    const fields = document.getElementById('newFilter');
+    fields.hidden = fields.disabled = e.target.value !== '';
+});
+
+// 好友代碼：自動轉大寫並加上中間的「-」
+document.addEventListener('input', e => {
+    const field = e.target;
+    if (field.id !== 'friendCode' || e.isComposing || field.selectionStart !== field.value.length) return;
+    const letters = field.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
+    field.value = letters.length > 3 ? `${letters.slice(0, 3)}-${letters.slice(3)}` : letters;
 });
 
 // 更新評價：評分或評論有改變才能送出

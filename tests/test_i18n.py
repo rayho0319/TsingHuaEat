@@ -75,7 +75,7 @@ def test_english_room_and_dialogs_have_no_chinese(member):
     path = member.post("/rooms", headers=HTMX).headers["HX-Redirect"]
     member.post(f"{path}/filters", headers=HTMX, data={"budget": 150, "area": "水木", "exclude": 0})
     for url in (path, f"{path}/qr", f"{path}/friends", f"{path}/saved", "/filters", "/filters/new", "/groups/new",
-                "/groups/1", "/groups/1/name", "/friends/new", "/account/name"):
+                "/groups/1", "/groups/1/name", "/account/name"):
         assert chinese_in(member.get(url).text) == [], url
     for url in (f"{path}/draw", "/pick?applied=1&area=水木"):
         assert chinese_in(member.post(url, headers=HTMX).text) == []
