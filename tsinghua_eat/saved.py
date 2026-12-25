@@ -91,6 +91,13 @@ def update(user_id, saved_id, name, filters, groups):
         raise UserError("已經有同名的條件，請換一個名稱")
 
 
+def overwrite(user_id, saved_id, filters, groups):
+    """以新的條件取代，名稱不變。回傳名稱。"""
+    name = find(user_id, saved_id).name
+    update(user_id, saved_id, name, filters, groups)
+    return name
+
+
 def delete(user_id, saved_id):
     find(user_id, saved_id)
     with db.get() as c:

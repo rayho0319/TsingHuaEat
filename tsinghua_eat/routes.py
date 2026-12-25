@@ -116,7 +116,8 @@ def account():
     filters = catalog.Filters.from_args(request.args)
     content = (
         views.account_page(
-            g.user, members.groups(user_id()), saved.all_for(user_id()), friends.all_for(user_id()), filters
+            g.user, members.groups(user_id()), saved.all_for(user_id()),
+            friends.all_for(user_id()), friends.my_code(user_id()), filters,
         )
         if g.user
         else views.account_intro()
@@ -294,15 +295,22 @@ def saved_filters():
 def save_filter_form():
     if g.user is None:
         return str(views.saved_intro("儲存條件"))
-    return str(views.save_filter_form(catalog.Filters.from_args(request.args), members.groups(user_id())))
+    filters = catalog.Filters.from_args(request.args)
+    return str(views.save_filter_form(filters, members.groups(user_id()), saved.all_for(user_id())))
 
 
 @bp.post("/filters")
 @login_required
 def create_saved_filter():
+    """新增一組條件；有指定 target 時，改為覆蓋那一組。"""
     filters = catalog.Filters.from_args(request.form)
-    saved.create(user_id(), request.form.get("name", ""), filters, members.groups(user_id()))
-    return notify(toast="條件已儲存", **{"close-modal": True})
+    groups = members.groups(user_id())
+    if target := request.form.get("target", type=int):
+        toast = t("已覆蓋「{name}」", name=saved.overwrite(user_id(), target, filters, groups))
+    else:
+        saved.create(user_id(), request.form.get("name", ""), filters, groups)
+        toast = "條件已儲存"
+    return notify(toast=toast, **{"close-modal": True})
 
 
 @bp.get("/filters/<int:saved_id>")
@@ -330,18 +338,18 @@ def delete_saved_filter(saved_id):
 # ---- 好友 ----
 
 
-@bp.get("/friends/new")
-@login_required
-def friend_form():
-    return str(views.friend_form())
-
-
 @bp.post("/friends")
 @login_required
-def add_friend_by_name():
-    done = friends.add_by_name(user_id(), request.form.get("name", ""))
-    toast = "已成為好友" if done else "已送出好友邀請"
-    return notify(toast=toast, **CATALOG_CHANGED, **{"close-modal": True})
+def add_friend_by_code():
+    done = friends.add_by_code(user_id(), request.form.get("code", ""))
+    return notify(toast="已成為好友" if done else "已送出好友邀請", **CATALOG_CHANGED)
+
+
+@bp.post("/friends/code")
+@login_required
+def renew_friend_code():
+    friends.renew_code(user_id())
+    return notify(toast="已換成新的好友代碼", **CATALOG_CHANGED)
 
 
 @bp.post("/friends/<int:friend_id>")
