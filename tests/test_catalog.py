@@ -218,6 +218,7 @@ def test_weight_formula():
 
     assert weight() == 1
     assert weight(False, False) == 0
+    assert weight(True) == 3 * weight(False) > 0  # 只有一項時，不符合也能抽中
     assert [weight(*[True] * n) for n in range(1, 6)] == [1, 3, 9, 27, 81]
     assert weight(True, False, True) == weight(True, True)
 
@@ -317,5 +318,5 @@ def test_distance_multiplies_weight_but_never_overrides_required_conditions():
     ]
     filters = Filters(categories=("飯類",))
     drawn = {r.id: w for r, w in catalog.draw_candidates(shops, filters, position=FOOD_COURT)}
-    assert set(drawn) == {1, 2} and drawn[1] == 1 and 0.25 < drawn[2] < 0.27
-    assert {w for _, w in catalog.draw_candidates(shops, filters)} == {1}
+    assert set(drawn) == {1, 2, 4} and drawn[4] == pytest.approx(1 / 3) and drawn[1] == 1 and 0.25 < drawn[2] < 0.27
+    assert {r.id: w for r, w in catalog.draw_candidates(shops, filters)} == {1: 1, 2: 1, 4: pytest.approx(1 / 3)}

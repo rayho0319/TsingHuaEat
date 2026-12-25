@@ -226,6 +226,19 @@ def test_match_counts_are_always_shown(client):
         assert counts(client.get(path + "?applied=1&budget=300&area=水木&category=麵食").text) == [4, 21]
 
 
+def test_single_preference_relaxes_to_every_available_place(app, client):
+    everyone = counts(client.get("/?applied=1&budget=100").text)[1]
+    for path in ("/", "/restaurants"):
+        exact, relaxed = counts(client.get(path + "?applied=1&budget=100&area=水木&area=風雲樓").text)
+        assert 0 < exact < relaxed == everyone
+    assert "放寬候選不一定符合條件" in client.get("/?applied=1&budget=100&area=水木").text
+    with app.app_context(), db.get() as c:
+        c.execute("UPDATE restaurants SET lightness = '中'")
+    page = client.get("/?applied=1&lightness=2").text
+    assert counts(page)[0] == 0 < counts(page)[1] and "放寬候選都不符合這項條件" in page
+    assert "放寬抽中，不符合你選的清淡程度" in client.post("/pick?applied=1&lightness=2", headers=HTMX).text
+
+
 def test_relax_links_lead_to_matches(client):
     # 風雲樓沒有速食，提高預算也找不到，所以不提供放寬預算
     query = "?applied=1&budget=50&area=風雲樓&category=速食"
@@ -236,6 +249,15 @@ def test_relax_links_lead_to_matches(client):
         for href, _, count in links:
             assert counts(client.get(unescape(href)).text)[0] == int(count)
     assert "放寬預算到 $90（1 家）" in client.get("/?applied=1&budget=50&area=小吃部&category=麵食").text
+
+
+def test_paging_keeps_the_address(client):
+    page = client.get("/restaurants?applied=1&search=&page=2").text
+    pager = page[page.index('class="pagination"') :].split("</nav>")[0]
+    assert "第 2 / 4 頁" in pager and pager.count('hx-target="#results"') == 2
+    assert "href=" not in pager and "-url" not in pager
+    following = unescape(re.search(r'id="nextPage"[^>]*hx-get="([^"]+)"', pager)[1])
+    assert "第 3 / 4 頁" in client.get(following, headers=HTMX).text
 
 
 def test_list_pick_button_says_it_relaxes(client):
@@ -277,7 +299,9 @@ def test_open_now_applies_to_list_and_pick(client, monkeypatch):
     assert "找到 2 家" in page and "7-ELEVEN" in page and "麥當勞" not in page
     assert "從 2 家抽一家" in client.get("/?applied=1&open=1").text
     assert "7-ELEVEN" in client.post("/pick?applied=1&open=1", headers={"HX-Request": "true"}).text
-    assert "現在沒有符合條件又在營業的餐廳" in client.get("/?applied=1&open=1&category=麵食").text
+    # 只有一項偏好時改從其他營業中的店抽；兩項都不符合時就沒有候選
+    assert counts(client.get("/?applied=1&open=1&category=麵食").text) == [0, 2]
+    assert "現在沒有符合條件又在營業的餐廳" in client.get("/?applied=1&open=1&category=麵食&area=水木").text
     assert "找到 45 家" in client.get("/restaurants").text
 
 

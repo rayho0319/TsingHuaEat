@@ -269,7 +269,11 @@ def pick_actions(filters, matches):
                 relax_links(matches.relaxations, "main.home"),
             ],
             pick_button(t("從放寬的 {n} 家抽一家", n=drawable)),
-            p(".pick-hint")[t("放寬候選只符合部分條件，"), span[t("符合越多越容易抽中。")]],
+            p(".pick-hint")[
+                t("放寬候選都不符合這項條件。")
+                if filters.single_preference
+                else (t("放寬候選只符合部分條件，"), span[t("符合越多越容易抽中。")])
+            ],
         ]
     return div("#pickActions")[
         match_counts(matches),
@@ -279,7 +283,11 @@ def pick_actions(filters, matches):
             button(".quiet", type="submit", form="filters")[t("看這 {n} 家", n=exact)],
         ],
         exact != drawable
-        and p(".pick-hint")[t("放寬候選至少符合一項條件，"), span[t("符合越多越容易抽中。")]],
+        and p(".pick-hint")[
+            (t("放寬候選不一定符合條件，"), span[t("但符合的店更容易抽中。")])
+            if filters.single_preference
+            else (t("放寬候選至少符合一項條件，"), span[t("符合越多越容易抽中。")])
+        ],
     ]
 
 
@@ -289,10 +297,18 @@ def panel_pick(filters, matches):
     if not drawable:
         note, action = t("沒有店可以抽，請先放寬條件。"), None
     elif not exact:
-        note = t("沒有店完全符合，會放寬到只符合部分條件的 {n} 家。", n=drawable)
+        note = (
+            t("沒有店符合這項條件，會從其他 {n} 家抽。", n=drawable)
+            if filters.single_preference
+            else t("沒有店完全符合，會放寬到只符合部分條件的 {n} 家。", n=drawable)
+        )
         action = t("放寬條件，從 {n} 家抽一家", n=drawable)
     else:
-        note = exact != drawable and t("也會抽到只符合部分條件的店，符合越多越容易抽中。")
+        note = exact != drawable and (
+            t("也會抽到不符合條件的店，但符合的店更容易抽中。")
+            if filters.single_preference
+            else t("也會抽到只符合部分條件的店，符合越多越容易抽中。")
+        )
         action = t("從 {n} 家抽一家", n=drawable)
     return div("#panelPick")[
         div(".panel-note")[
@@ -499,15 +515,24 @@ def details_button(r, text, selector=".secondary"):
 def pagination(filters, result):
     here = url_for("main.restaurants")
 
-    def step(text, number):
+    def step(selector, text, number):
         if not 1 <= number <= result.total_pages:
-            return button(".secondary", type="button", disabled=True)[text]
-        return a(".secondary", href=here + filters.query(page=number))[text]
+            return button(selector, type="button", disabled=True)[text]
+        # 只換掉結果，不更動網址；篩選更新中不翻頁，避免舊條件的結果蓋掉新的
+        return button(
+            selector,
+            type="button",
+            hx_get=here + filters.query(page=number),
+            hx_target="#results",
+            hx_select="#results",
+            hx_swap="outerHTML show:window:top",
+            hx_sync="#filters:drop",
+        )[text]
 
     return nav(".pagination", aria_label=t("分頁"))[
-        step(t("上一頁"), result.number - 1),
+        step("#previousPage.secondary", t("上一頁"), result.number - 1),
         span(".muted")[t("第 {page} / {pages} 頁", page=result.number, pages=result.total_pages)],
-        step(t("下一頁"), result.number + 1),
+        step("#nextPage.secondary", t("下一頁"), result.number + 1),
     ]
 
 
@@ -552,7 +577,11 @@ def match_note(r, filters, position):
     matched = [name for name, ok in checks.items() if ok]
     meters = places.distance(r.area, position)
     return fragment[
-        checks and p(".match-note")[t("符合 {asked} 項條件中的 {n} 項：{names}", asked=len(checks), n=len(matched), names=listed(matched))],
+        checks and p(".match-note")[
+            t("符合 {asked} 項條件中的 {n} 項：{names}", asked=len(checks), n=len(matched), names=listed(matched))
+            if matched
+            else t("放寬抽中，不符合你選的{names}", names=listed(checks))
+        ],
         meters is not None and p(".match-note")[t("直線距離約 {distance}", distance=places.distance_label(meters))],
     ]
 

@@ -160,7 +160,11 @@ def draw_panel(room, me, people, tally, options, last, oob=False, fresh=False):
         count > 0 and not exact and p[b[t("沒有店完全符合合併後的所有條件。")]],
         host and count > 0 and draw_button(room, t("從 {n} 家抽一家" if exact else "從放寬的 {n} 家抽一家", n=count), ".pick.full"),
         host and 0 < exact < count and draw_button(room, t("只抽完全符合的 {n} 家", n=exact), ".secondary.full", exact=True),
-        exact != count and p(".muted")[t("放寬候選只要符合一項條件，越多人選的越容易抽中。")],
+        exact != count and p(".muted")[
+            t("放寬候選不一定符合條件，但符合的店更容易抽中。")
+            if options.single
+            else t("放寬候選只要符合一項條件，越多人選的越容易抽中。")
+        ],
         not count
         and p(".no-match")[
             t("沒有店符合大家的條件。請"),

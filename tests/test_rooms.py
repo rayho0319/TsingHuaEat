@@ -140,6 +140,12 @@ def test_exact_matches_use_the_union_of_choices(host, guest, joined):
     assert f"只抽完全符合的 {counts(page)[0]} 家" in page and "只抽完全符合" not in guest.get(joined).text
 
 
+def test_single_merged_condition_relaxes_to_everything(host, guest, joined):
+    choose(host, joined, area="水木")
+    page = choose(guest, joined, area="小吃部")  # 兩人選同一項，合併後仍是一項
+    assert 0 < counts(page)[0] < counts(page)[1] == 45 and "放寬候選不一定符合條件" in page
+
+
 def test_waiting_and_lightness_ignore_members_without_limits(app, host, guest, joined):
     with app.app_context(), db.get() as c:
         c.execute("UPDATE restaurants SET waiting = '慢', lightness = '中'")
