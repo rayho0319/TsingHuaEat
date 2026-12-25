@@ -45,7 +45,11 @@ NAME_ICONS = (
 CATEGORY_ICONS = {"麵食": "🍜", "飯類": "🍱", "輕食": "🥗", "速食": "🍔"}
 
 
-@dataclass(frozen=True)
+def split_list(text):
+    return tuple(filter(None, re.split(r"[、,，/\s]+", text or "")))
+
+
+@dataclass(frozen=True, eq=False)  # 資料相同時 _restaurant 會回傳同一個物件，以物件本身比較即可，搜尋的快取也較快
 class Restaurant:
     id: int
     name: str
@@ -61,12 +65,17 @@ class Restaurant:
     waiting: str | None = None
     lightness: str | None = None
     type: str | None = None
+    tags: str | None = None  # 菜色標籤，只用於搜尋
     zhuyin: str | None = None  # 見 search.py
 
     @cached_property
     def types(self):
         """一家店可以有多種類型，例如「早餐、午晚餐」。"""
-        return tuple(filter(None, re.split(r"[、,，/\s]+", self.type or "")))
+        return split_list(self.type)
+
+    @cached_property
+    def tag_list(self):
+        return tuple(map(search.normalize, split_list(self.tags)))
 
     @property
     def has_price(self):
@@ -268,14 +277,14 @@ def _check(values):
 UPDATE = """
 UPDATE restaurants SET category=:category, description=:description,
        price_min=:price_min, price_max=:price_max, open_hours=:open_hours,
-       waiting=:waiting, lightness=:lightness, type=:type, zhuyin=:zhuyin
+       waiting=:waiting, lightness=:lightness, type=:type, tags=:tags, zhuyin=:zhuyin
 WHERE name=:name AND area=:area
 """
 INSERT = """
 INSERT INTO restaurants(name, area, category, description, price_min, price_max,
-                        open_hours, waiting, lightness, type, zhuyin)
+                        open_hours, waiting, lightness, type, tags, zhuyin)
 SELECT :name, :area, :category, :description, :price_min, :price_max,
-       :open_hours, :waiting, :lightness, :type, :zhuyin
+       :open_hours, :waiting, :lightness, :type, :tags, :zhuyin
 WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name=:name AND area=:area)
 """
 
@@ -293,10 +302,10 @@ def read_csv(path):
             "price_min": _to_int(row["price_min"]),
             "price_max": _to_int(row["price_max"]),
         }
-        for column in ("open_hours", "waiting", "lightness", "type"):
+        for column in ("open_hours", "waiting", "lightness", "type", "tags"):
             values[column] = (row.get(column) or "").strip()
         _check(values)
-        values["zhuyin"] = search.zhuyin(values["name"])  # 預先算好，搜尋時不必再轉換
+        values["zhuyin"] = search.zhuyin(values["name"], split_list(values["tags"]))  # 預先算好，搜尋時不必再轉換
         yield values
 
 
@@ -310,7 +319,7 @@ def sync_from_csv(path):
 
 SELECT = """
 SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max, r.open_hours,
-       r.waiting, r.lightness, r.type, r.zhuyin,
+       r.waiting, r.lightness, r.type, r.tags, r.zhuyin,
        ROUND(AVG(v.rating), 1) AS avg_rating, COUNT(v.id) AS review_count
 FROM restaurants r LEFT JOIN reviews v ON v.restaurant_id = r.id
 """
@@ -387,16 +396,24 @@ def available(restaurants, filters, groups=(), moment=None):
 def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None):
     """餐廳列表：必要條件與偏好都要全部符合。
 
-    有搜尋文字時，讀音相近的店一律排在文字符合的後面；預設排序再依符合程度排列。
+    有搜尋文字時，文字不符合、只是相近的店一律排在後面；預設排序再依符合程度排列。
     """
     matched = [r for r in available(restaurants, filters, groups, moment) if all(preferences(r, filters).values())]
     if not use_search or not filters.search:
         return sort_restaurants(matched, filters.sort)
-    ranks = {r.id: search.rank(r, filters.search) for r in matched}
-    found = sort_restaurants([r for r in matched if ranks[r.id] is not None], filters.sort)
+    ranks = search.find(tuple(restaurants), filters.search)
+    found = sort_restaurants([r for r in matched if r.id in ranks], filters.sort)
     if filters.sort == "default":
         return sorted(found, key=lambda r: ranks[r.id])
     return sorted(found, key=lambda r: ranks[r.id] >= search.SAME_SOUND)
+
+
+def similar(restaurants, filters):
+    """搜尋結果中，文字並不符合、只是讀音相近或差一個字的餐廳 ID。"""
+    if not filters.search:
+        return set()
+    ranks = search.find(tuple(restaurants), filters.search)
+    return {id for id, rank in ranks.items() if rank >= search.SAME_SOUND}
 
 
 @dataclass(frozen=True)

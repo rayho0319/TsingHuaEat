@@ -41,7 +41,7 @@ SHOPS = {
     "瑪尼卡巴": "Mani Kebab",
     "清華湖漾餐廳": "NTHU Lakeside Restaurant",
     "路易莎咖啡": "Louisa Coffee",
-    "人社院餐廳": "HSS Cafeteria",
+    "人社院餐廳": "HSS Canteen",
     "第二招待所中餐廳": "Second Guest House Restaurant",
 }
 
@@ -111,7 +111,7 @@ TEXTS = {
     "最新評價": "Newest",
     "最多讚": "Most liked",
     "排序方式": "Sort by",
-    "讀音相近的店": "Similar-sounding names",
+    "你是不是要找": "Did you mean",
     "每頁筆數": "Results per page",
     "分頁": "Pages",
     "上一頁": "Previous",
@@ -477,8 +477,8 @@ TEXTS = {
     "你每次送出或更新評價的時間，用來計算人氣排名和防止洗評論。": "When you post or update a review, used for the popularity ranking and to prevent review spam.",
     "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。": "Groups you create, the restaurants in them, and your saved filters.",
     "你的好友代碼、好友名單與好友邀請。": "Your friend code, friends and friend requests.",
-    "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 3 小時，過期後會在有人創建新房間時刪除。": (
-        "Rooms you join, your filters in them, and the draw results. Rooms last up to 3 hours. Expired rooms are deleted when someone creates a new one."
+    "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 90 分鐘，過期後會在有人創建新房間時刪除。": (
+        "Rooms you join, your filters in them, and the draw results. Rooms last up to 90 minutes. Expired rooms are deleted when someone creates a new one."
     ),
     "每家餐廳被抽中的總次數，不會記錄是誰抽的。": "How many times each restaurant has been drawn, but not who drew it.",
     "我們不會取得的資料": "What we never receive",

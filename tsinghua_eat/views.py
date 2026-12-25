@@ -12,7 +12,7 @@ from htpy import (
 )
 from markupsafe import Markup
 
-from . import catalog, hours, i18n, members, places, ranking, search
+from . import catalog, hours, i18n, members, places, ranking
 from .i18n import group_name, hours_note, shop_area, shop_info, shop_name, t
 
 CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
@@ -427,7 +427,7 @@ def ranking_note(x):
 # ---- 餐廳列表 ----
 
 
-def restaurants_page(filters, result, groups, known, matches, relaxations):
+def restaurants_page(filters, result, groups, known, matches, relaxations, similar=()):
     here = url_for("main.restaurants")
     count = filters.active_count
     return form(
@@ -465,15 +465,15 @@ def restaurants_page(filters, result, groups, known, matches, relaxations):
                 select(name="sort", aria_label=t("排序方式"))[options(translated(catalog.SORTS), filters.sort)],
                 select(name="page_size", aria_label=t("每頁筆數"))[options(translated(catalog.PAGE_SIZES), filters.page_size)],
             ],
-            results(filters, result, relaxations),
+            results(filters, result, relaxations, similar),
         ],
     ]
 
 
-def results(filters, result, relaxations):
+def results(filters, result, relaxations, similar):
     moment = hours.now()
-    similar = [r for r in result.items if filters.search and search.sounds_alike(r, filters.search)]
-    matched = result.items[: len(result.items) - len(similar)]  # 讀音相近的店一定排在最後
+    matched = [r for r in result.items if r.id not in similar]
+    guesses = [r for r in result.items if r.id in similar]  # 一定排在最後
 
     def menu(restaurants):
         return div(".menu")[(article(".restaurant")[menu_row(r, hours_note(r, moment), r.status(moment))] for r in restaurants)]
@@ -489,7 +489,7 @@ def results(filters, result, relaxations):
         hx_disinherit="*",
     )[
         matched and menu(matched),
-        similar and [h2(".similar")[t("讀音相近的店")], menu(similar)],
+        guesses and [h2(".similar")[t("你是不是要找")], menu(guesses)],
         pagination(filters, result)
         if result.total
         else div(".empty")[
@@ -1056,7 +1056,7 @@ PRIVACY = (
         "你每次送出或更新評價的時間，用來計算人氣排名和防止洗評論。",
         "你建立的群組和群組裡的餐廳，以及你儲存的篩選條件。",
         "你的好友代碼、好友名單與好友邀請。",
-        "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 3 小時，過期後會在有人創建新房間時刪除。",
+        "你參加的房間、在房間裡選的條件，以及抽選結果。房間最長 90 分鐘，過期後會在有人創建新房間時刪除。",
         "每家餐廳被抽中的總次數，不會記錄是誰抽的。",
     )),
     ("我們不會取得的資料", ("你在 Google 上的姓名、信箱、頭像和密碼。",)),

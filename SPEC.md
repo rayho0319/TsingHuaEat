@@ -48,7 +48,7 @@ tsinghua_eat/views.py       畫面元件
 tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁
 tsinghua_eat/wheel.py       轉盤抽選
 tsinghua_eat/weights.py     抽選權重公式
-tsinghua_eat/search.py      搜尋：文字、跳字、別名與注音比對
+tsinghua_eat/search.py      搜尋：文字、同義詞、注音與錯字比對
 tsinghua_eat/readings.py    常用字的注音對照表（自動產生）
 tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
@@ -131,22 +131,26 @@ tests/                      自動化測試
 
 ### F2 餐廳列表
 
-- **搜尋**：不分大小寫，以空格分開的每個詞都要符合。預設排序時，依下列順序排列：
+- **搜尋**：全形轉半形、不分大小寫並去除標點，以空格分開的每個詞都要符合。預設排序時，依下列順序排列：
 
-  | 順序 | 符合方式 | 例子 |
-  |--:|---|---|
-  | 1 | 中英文店名包含輸入的字 | 咖哩 |
-  | 2 | 店名依序有這些字，中間可以跳過 | 蘇牛 → 蘇記牛肉麵 |
-  | 3 | 區域、餐點種類、餐廳類型 | 風雲、麵食 |
-  | 4 | 別名（`search.py` 的 `ALIASES`） | 小七 |
-  | 5 | 注音相同，聲調也相同 | 祥玲 → 翔羚食堂 |
-  | 6 | 注音相同，聲調不同 | 咖喱 → 咖哩 |
-  | 7 | 注音相同並跳過中間的字，須從店名第一個字開始 | 蘇ㄋ → 蘇記牛肉麵 |
+  | 階段 | 順序 | 符合方式 | 例子 |
+  |---|--:|---|---|
+  | 一般 | 1 | 中英文店名包含輸入的字 | 咖哩 |
+  | | 2 | 店名依序有這些字，中間可以跳過 | 蘇牛 → 蘇記牛肉麵 |
+  | | 3 | 區域、餐點種類、餐廳類型 | 風雲、麵食 |
+  | | 4 | 同義詞，同組互通（`search.py` 的 `SYNONYMS`） | seven → 7-ELEVEN、cafe → 胖達咖啡 |
+  | | 5 | 菜色標籤 | 鍋貼 → 四海遊龍 |
+  | | 6 | 店名注音相同，先列聲調也相同的 | 祥玲 → 翔羚食堂、咖喱 → 咖哩 |
+  | | 7 | 菜色標籤注音相同，不分聲調 | 鍋帖 → 四海遊龍 |
+  | 相近 | 8 | 注音相同並跳過中間的字；只輸入一個字時比對同音 | 牛面 → 蘇記牛肉麵 |
+  | | 9 | 相近的音：ㄣ≈ㄥ、ㄢ≈ㄤ、ㄓㄔㄕ≈ㄗㄘㄙ | 鄭豪 → 朕豪自助餐 |
+  | 錯字 | 10 | 多一個字、少一個字、錯一個字或前後顛倒；英文單字相同（至少 4 個字母） | 牛肉生先 → 牛肉先生、mcdonlads → 麥當勞 |
 
-  - 5 到 7 列在「讀音相近的店」標題下，選其他排序時也排在後面。
-  - 只輸入一個字時不比對同音。直接輸入注音不限字數，也可以還沒打完（`ㄋㄧ`）或只打聲母（`ㄙㄐㄋㄖㄇ`）。
-  - 不比對電話與公告。
-  - 店名的注音在匯入餐廳時算好，存在 `restaurants.zhuyin`；多音字保留每個讀音。輸入的文字以 `tsinghua_eat/readings.py` 的對照表轉換，該檔由 `scripts/build_readings.py` 產生。
+  - 前一階段一家都找不到，才進到下一階段；以全部餐廳判斷，不受篩選條件影響。
+  - 一般階段找不到時，也會依地點、種類、同義詞與菜色標籤切開沒有空格的輸入，每一段都要符合，例如「風雲牛肉麵」。
+  - 6 以後列在「你是不是要找」標題下，選其他排序時也排在後面。
+  - 可以直接輸入注音，包含還沒打完（`ㄋㄧ`）或只打聲母（`ㄙㄐㄋㄖㄇ`）。不比對電話與公告。
+  - 店名與菜色標籤的注音在匯入餐廳時算好，存在 `restaurants.zhuyin`；多音字保留每個讀音。輸入的文字以 `tsinghua_eat/readings.py` 的對照表轉換，該檔由 `scripts/build_readings.py` 產生。
 - **排序**：預設（依 ID）、評分最高、價格最低（依 `price_min`，無價格者排最後）、最常抽中（依抽選次數）。
 - **每頁筆數**：6、12（預設）、24、顯示全部。
 - **每列內容**：店名、價格、區域、種類、平均評分與評價數、營業狀態與簡短時間：營業中顯示到幾點（「營業中・至 21:00」），其他顯示下次開門時間（「休息中・17:00 開門」「今日公休・週一 11:00 開門」，七天以上顯示日期）。完整時間在詳情。點擊整列可開啟詳情。詳情頁的圖示依店名關鍵字決定，無符合者依種類決定。
@@ -249,7 +253,7 @@ tests/                      自動化測試
 
 **房間**
 
-- 創建房間與加入都需要登入，創建者為房主。每人同時只能有一間，最多 20 人，3 小時後房間與連結一起失效。
+- 創建房間與加入都需要登入，創建者為房主。每人同時只能有一間，最多 20 人，90 分鐘後房間與連結一起失效。
 - 房主可以移出成員；被移出的人不能再用連結加入，除非房主重新邀請。房主按「關閉房間」時房間立即結束，成員可以自行離開。
 - 邀請方式都指向同一個連結：
   - **分享連結**：開啟系統的分享選單，可傳到 LINE、Messenger 等；瀏覽器不支援時不顯示。
@@ -328,7 +332,7 @@ erDiagram
 | 資料表 | 欄位 | 限制 |
 |---|---|---|
 | `users` | `id`, `google_id`, `username`, `password`, `friend_code` | `google_id`、`username` 與 `friend_code` 各自唯一；`password` 為舊版欄位，已不使用 |
-| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type`, `zhuyin` | `name` 必填；`picks` 預設 0；`zhuyin` 由店名產生，不在 CSV 中 |
+| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type`, `tags`, `zhuyin` | `name` 必填；`picks` 預設 0；`zhuyin` 由店名與 `tags` 產生，不在 CSV 中 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
 | `review_events` | `user_id`, `restaurant_id`, `created_at` | 每次計入近期評論數的評論；隨使用者刪除 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |
@@ -403,7 +407,7 @@ erDiagram
 
 ## 7. 餐廳資料
 
-共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），營業時間來自總務處公告，存放於 `data/restaurants.csv`，欄位為 `name`、`area`、`category`、`price_min`、`price_max`、`open_hours`、`description`、`lightness`、`waiting`、`type`。啟動時以「店名＋區域」比對，新增或更新餐廳。
+共 45 筆，來源為 NTHU Mods 的餐廳資訊（依 commit 紀錄），營業時間來自總務處公告，存放於 `data/restaurants.csv`，欄位為 `name`、`area`、`category`、`price_min`、`price_max`、`open_hours`、`description`、`lightness`、`waiting`、`type`、`tags`。啟動時以「店名＋區域」比對，新增或更新餐廳。
 
 | 區域 | 筆數 | | 種類 | 筆數 |
 |---|--:|---|---|--:|
@@ -433,6 +437,7 @@ erDiagram
 | `waiting` | 極快、快、中、慢 |
 | `lightness` | 輕、中、重 |
 | `type` | 早餐、午晚餐、飲料店；多種類型以「、」分隔，例如「早餐、午晚餐」 |
+| `tags` | 菜色標籤，不限內容，以「、」分隔，例如「鍋貼、水餃」；只用於搜尋，不顯示。目前是依店名與連鎖店常見品項填的初稿 |
 
 這些欄位填錯時，網站無法啟動，錯誤訊息會指出店名、欄位與可填的值。
 

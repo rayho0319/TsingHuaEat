@@ -107,6 +107,7 @@ def restaurants():
         catalog.known_fields(shops),
         catalog.count_matches(shops, filters, groups),
         [] if matched else catalog.relaxations(shops, filters, groups),
+        catalog.similar(shops, filters),
     )
     return render_page("restaurants", content, filters)
 
