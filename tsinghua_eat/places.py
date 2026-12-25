@@ -6,6 +6,8 @@
 import math
 from functools import lru_cache
 
+from .i18n import t
+
 # 餐廳的 area 包含關鍵字，就使用該座標（緯度、經度）
 BUILDINGS = {
     "小吃部": (24.79303, 120.99306),
@@ -46,5 +48,5 @@ def distance(area, position):
 
 def distance_label(meters):
     if meters >= 1000:
-        return f"{meters / 1000:.1f} 公里"
-    return f"{max(round(meters, -1), 10):.0f} 公尺"
+        return t("{n:.1f} 公里", n=meters / 1000)
+    return t("{n:.0f} 公尺", n=max(round(meters, -1), 10))

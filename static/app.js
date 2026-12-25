@@ -1,6 +1,7 @@
 // 只處理瀏覽器端必要的互動；篩選、抽選與資料都由 Python 處理。
 const modal = document.getElementById('modal');
 const toast = document.getElementById('toast');
+const messages = JSON.parse(document.body.dataset.messages); // 目前語言的提示文字
 let toastTimer;
 
 function showToast(message) {
@@ -23,8 +24,10 @@ document.addEventListener('failure', e => {
 });
 document.addEventListener('close-modal', () => modal.close());
 document.addEventListener('htmx:sendError', e => {
+    const language = e.target.closest?.('.language');
+    if (language) language.dataset.lang = language.dataset.lang === 'en' ? 'zh' : 'en'; // 沒換成功，滑回原本的語言
     // 房間的定時同步失敗時不提示，下次會再試
-    if (!e.detail.requestConfig?.path.endsWith('/live')) showToast('連線失敗，請稍後再試');
+    if (!e.detail.requestConfig?.path.endsWith('/live')) showToast(messages.offline);
 });
 
 function openModal(e) {
@@ -42,13 +45,13 @@ document.addEventListener('click', async e => {
     if (!button) return;
     try {
         if (button.dataset.share) {
-            await navigator.share({ title: '清華吃', text: '一起選等一下要吃什麼', url: button.dataset.share });
+            await navigator.share({ title: messages.title, text: messages.invite, url: button.dataset.share });
         } else {
             await navigator.clipboard.writeText(button.dataset.copy);
-            showToast('連結已複製');
+            showToast(messages.copied);
         }
     } catch (error) {
-        if (error.name !== 'AbortError') showToast('無法使用，請改用 QR Code 或邀請好友');
+        if (error.name !== 'AbortError') showToast(messages.shareFailed);
     }
 });
 
@@ -79,8 +82,8 @@ function locate() {
             position = null;
             nearby.checked = false;
             sessionStorage.removeItem('nearby');
-            showToast(!isSecureContext ? '定位需要 HTTPS 網址，這次不計算距離'
-                : error?.code === 1 ? '沒有定位權限，這次不計算距離' : '目前無法定位，這次不計算距離');
+            showToast(!isSecureContext ? messages.needsHttps
+                : error?.code === 1 ? messages.noPermission : messages.noLocation);
             resolve();
         };
         if (!isSecureContext || !navigator.geolocation) return fail();
@@ -116,6 +119,9 @@ document.addEventListener('htmx:configRequest', e => {
 });
 
 document.addEventListener('click', e => {
+    // 先把反白滑到另一個語言，伺服器記住選擇後會重新載入頁面
+    const language = e.target.closest('.language');
+    if (language) language.dataset.lang = language.dataset.other;
     if (e.target.closest('[data-clear]')) sessionStorage.removeItem('nearby');
     if (e.target.closest('[data-skip-spin]')) e.target.closest('.spin').classList.add('done');
     // 點擊彈窗外側即可關閉

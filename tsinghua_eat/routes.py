@@ -7,7 +7,8 @@ from flask import (
     Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
 )
 
-from . import catalog, friends, google, members, places, ranking, saved, views, wheel
+from . import catalog, friends, google, i18n, members, places, ranking, saved, views, wheel
+from .i18n import t
 from .members import UserError
 
 bp = Blueprint("main", __name__)
@@ -16,7 +17,7 @@ bp = Blueprint("main", __name__)
 def notify(content="", toast=None, status=200, **events):
     """回傳片段，並以 HX-Trigger 通知瀏覽器顯示提示或重新整理列表。"""
     if toast:
-        events["toast"] = toast
+        events["toast"] = t(toast)
     response = Response(str(content), status=status)
     if events:
         response.headers["HX-Trigger"] = json.dumps(events)
@@ -28,6 +29,7 @@ CATALOG_CHANGED = {"catalog-changed": True}
 
 @bp.before_request
 def load_user():
+    i18n.use(request.cookies.get(i18n.COOKIE))
     # 瀏覽器不允許其他網站的表單帶上這個標頭，可阻擋跨站偽造請求
     if request.method not in ("GET", "HEAD", "OPTIONS") and "HX-Request" not in request.headers:
         return Response("不支援的請求來源", 400)
@@ -36,10 +38,15 @@ def load_user():
         session.pop("uid", None)
 
 
+@bp.teardown_request
+def reset_language(_error=None):
+    i18n.use(None)
+
+
 @bp.errorhandler(UserError)
 def show_error(error):
     # 表單會把訊息顯示在欄位旁，其他情況顯示為提示
-    return notify(status=error.status, failure=str(error))
+    return notify(status=error.status, failure=t(str(error)))
 
 
 def user_id():
@@ -65,7 +72,7 @@ def get_restaurant(restaurant_id):
 
 def render_page(tab, content, filters):
     message = next(reversed(get_flashed_messages()), None)  # 只顯示最新的一則
-    return str(views.page(tab, filters, g.user, content, message))
+    return str(views.page(tab, filters, g.user, content, message and t(message)))
 
 
 # ---- 頁面 ----
@@ -128,6 +135,20 @@ def privacy():
     return render_page("privacy", views.privacy_page(), catalog.Filters())
 
 
+@bp.post("/language")
+def language():
+    """記住選擇的語言，並重新載入目前的頁面。"""
+    chosen = request.form.get("lang")
+    if chosen not in i18n.LANGUAGES:
+        raise UserError("沒有這個語言")
+    response = Response(headers={"HX-Refresh": "true"})
+    response.set_cookie(
+        i18n.COOKIE, chosen, max_age=365 * 24 * 3600, samesite="Lax", httponly=True,
+        secure=current_app.config["SESSION_COOKIE_SECURE"],
+    )
+    return response
+
+
 # ---- 抽選 ----
 
 
@@ -184,7 +205,10 @@ def save_review(restaurant_id):
     )
     message = "評價已儲存"
     if not counted:
-        message += f"，近 {ranking.RECENT_DAYS} 天已計入 {ranking.PERSON_LIMIT} 次，這次不計入近期評論數"
+        message = t(
+            "評價已儲存，近 {days} 天已計入 {limit} 次，這次不計入近期評論數",
+            days=ranking.RECENT_DAYS, limit=ranking.PERSON_LIMIT,
+        )
     return notify(details_content(restaurant_id), toast=message, **CATALOG_CHANGED)
 
 
@@ -222,7 +246,7 @@ def delete_group(group_id):
     group, reset = members.delete_group(user_id(), group_id)
     message = "群組已刪除"
     if reset:
-        message += f"，{reset} 組儲存條件的{views.kind_label(group)}已改為預設"
+        message = t("群組已刪除，{n} 組儲存條件的{kind}已改為預設", n=reset, kind=views.kind_label(group))
     return notify(toast=message, **CATALOG_CHANGED)
 
 
@@ -326,7 +350,7 @@ def add_friend(friend_id):
     """送出或接受邀請。回傳的文字會取代房間裡的「加好友」按鈕。"""
     done = friends.add(user_id(), friend_id)
     text = "已成為好友" if done else "已送出好友邀請"
-    return notify(text, toast=text, **CATALOG_CHANGED)
+    return notify(t(text), toast=text, **CATALOG_CHANGED)
 
 
 @bp.delete("/friends/<int:friend_id>")

@@ -2,6 +2,7 @@
 from flask import Response, flash, g, request, url_for
 
 from . import catalog, friends, members, room_views, rooms, saved
+from .i18n import t
 from .members import UserError
 from .routes import bp, login_required, notify, render_page, user_id
 
@@ -56,7 +57,7 @@ def room(token):
     try:
         found = rooms.find(token, user_id())
     except UserError as error:
-        return show(room_views.message_page("找不到房間", f"{error}。請朋友重新創建一間，再傳連結給你。")), 404
+        return show(room_views.message_page("找不到房間", t("{error}。請朋友重新創建一間，再傳連結給你。", error=t(str(error))))), 404
     if not found.joined:
         return show(room_views.join_page(found, g.user))
     return show(room_views.room_page(**snapshot(found)[1], groups=members.groups(user_id())))
@@ -157,7 +158,7 @@ def invite_friend(token, friend_id):
     if friend_id not in {f.id for f in friends.accepted(user_id())}:
         raise UserError("只能邀請好友", 403)
     rooms.invite(found, user_id(), friend_id)
-    return notify("已邀請", toast="邀請已送出")
+    return notify(t("已邀請"), toast="邀請已送出")
 
 
 @bp.delete("/rooms/<token>/invites")

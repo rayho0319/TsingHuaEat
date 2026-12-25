@@ -6,6 +6,7 @@ from functools import cached_property, lru_cache
 from urllib.parse import urlencode
 
 from . import db, hours, places, weights
+from .i18n import english_names, t
 
 AREAS = ("小吃部", "水木", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
@@ -119,7 +120,8 @@ class Restaurant:
         return hours.status(self.open_hours, moment or hours.now())
 
     def matches(self, keyword):
-        text = " ".join((self.name, self.area_group, self.area, self.description))
+        # 兩種語言的店名與地點都能搜尋
+        text = " ".join((self.name, self.area_group, self.area, self.description, *english_names(self)))
         return keyword.lower() in text.lower()
 
 
@@ -423,7 +425,7 @@ def relaxations(restaurants, filters, groups=(), use_search=True, moment=None):
         # 只提高到剛好有店符合的金額；價格未知的店不受預算限制，不會讓這裡變成空的
         lowest = min(r.price_min for r in affordable if r.has_price)
         budget = -(-lowest // BUDGET_STEP) * BUDGET_STEP
-        options.append((f"放寬預算到 ${budget}", {"budget": budget}))
+        options.append((t("放寬預算到 ${budget}", budget=budget), {"budget": budget}))
     for text, name in (
         ("放寬區域", "areas"), ("放寬種類", "categories"), ("放寬餐廳類型", "types"),
         ("放寬等待時間", "waiting"), ("放寬清淡程度", "lightness"),
