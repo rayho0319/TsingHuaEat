@@ -8,6 +8,7 @@ from werkzeug.datastructures import MultiDict
 
 from tsinghua_eat import catalog, db, hours, members, places, views, weights, wheel
 from tsinghua_eat.catalog import Filters, Restaurant, apply_filters
+from tsinghua_eat.i18n import hours_note
 from tsinghua_eat.members import Group
 
 
@@ -191,6 +192,20 @@ def test_opening_status():
         assert hours.status(text, at(day, time)) == expected
     assert hours.status("", at(1, "12:00")) is None
     assert hours.now().utcoffset().total_seconds() == 8 * 3600
+
+
+def test_short_hours_say_what_happens_next():
+    text = "一二三四 11:00-14:00 17:00-20:00; 五 11:00-14:00; 停 2026-12-23"
+    cases = {
+        (1, "10:59"): "11:00 開門", (1, "11:00"): "至 14:00", (1, "14:00"): "17:00 開門", (1, "17:00"): "至 20:00",
+        (1, "20:00"): "明天 11:00 開門", (2, "20:00"): "週四 11:00 開門", (3, "12:00"): "明天 11:00 開門",
+        (5, "14:00"): "週一 11:00 開門", (6, "12:00"): "週一 11:00 開門",
+    }
+    for (day, time), expected in cases.items():
+        assert hours_note(shop(1, open_hours=text), at(day, time)) == expected
+    assert hours_note(shop(1, open_hours="每天 0:00-24:00"), at(1, "09:00")) == "24 小時"
+    assert hours_note(shop(1, open_hours="每天 7:00-9:00; 停 2026-12-20~2027-01-03"), at(1, "08:00")) == "1/4 7:00 開門"
+    assert hours_note(shop(1), at(1, "08:00")) == "營業時間待補充"
 
 
 @pytest.mark.parametrize("text", ["一 11:00", "一 14:00-11:00", "八 11:00-14:00", "一 11:00-25:00", "一", "一 9-17"])

@@ -251,6 +251,12 @@ def test_relax_links_lead_to_matches(client):
     assert "放寬預算到 $90（1 家）" in client.get("/?applied=1&budget=50&area=小吃部&category=麵食").text
 
 
+def test_rooms_link_carries_no_list_parameters(client):
+    page = client.get("/restaurants?applied=1&search=麵&sort=price&budget=100").text
+    assert 'href="/rooms"' in page and 'href="/rooms?' not in page
+    assert 'href="/account?' in page  # 其他頁面仍保留條件
+
+
 def test_paging_keeps_the_address(client):
     page = client.get("/restaurants?applied=1&search=&page=2").text
     pager = page[page.index('class="pagination"') :].split("</nav>")[0]

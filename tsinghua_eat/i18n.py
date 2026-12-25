@@ -4,6 +4,7 @@
 """
 import re
 from contextvars import ContextVar
+from functools import lru_cache
 
 from . import hours
 from .translations import AREAS, SHOPS, TEXTS
@@ -45,6 +46,7 @@ def shop_area(r):
     return english_area(r.area) if current() == "en" else r.area
 
 
+@lru_cache(maxsize=None)
 def english_area(area):
     """「風雲2樓」→「Fengyun Building 2F」"""
     building, floor = re.fullmatch(r"(.*?)(?:([\d一二三四])樓)?", area).groups()
@@ -57,10 +59,26 @@ def english_names(r):
     return SHOPS.get(r.name, ""), english_area(r.area)
 
 
-def shop_hours(r):
-    if current() == "en" and r.open_hours:
-        return english_hours(r.open_hours)
-    return t(r.hours)
+def hours_note(r, moment):
+    """列表用的簡短時間：營業中顯示到幾點，其他顯示下次開門的時間。"""
+    change = r.open_hours and hours.next_change(r.open_hours, moment)
+    if not change:
+        return t(r.hours)
+    kind, day, minute = change
+    if kind == "至":
+        if (0, 24 * 60) in hours.parse(r.open_hours)[day.weekday()]:
+            return t("24 小時")
+        return t("至 {time}", time=_clock(minute))
+    ahead = (day - moment.date()).days
+    if ahead == 0:
+        return t("{time} 開門", time=_clock(minute))
+    if ahead == 1:
+        when = t("明天")
+    elif current() == "en":
+        when = DAYS[day.weekday()] if ahead < 7 else _date(day)
+    else:
+        when = f"週{hours.WEEKDAYS[day.weekday()]}" if ahead < 7 else f"{day.month}/{day.day}"
+    return t("{day} {time} 開門", day=when, time=_clock(minute))
 
 
 def shop_info(r):
@@ -103,7 +121,11 @@ def english_closures(open_hours):
 def _span(span):
     if span == (0, 24 * 60):
         return "24 hours"
-    return "–".join(f"{minute // 60}:{minute % 60:02}" for minute in span)
+    return "–".join(map(_clock, span))
+
+
+def _clock(minute):
+    return f"{minute // 60}:{minute % 60:02}"
 
 
 def _date(day):

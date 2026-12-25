@@ -5,8 +5,8 @@ from dataclasses import dataclass, field, fields, replace
 from functools import cached_property, lru_cache
 from urllib.parse import urlencode
 
-from . import db, hours, places, weights
-from .i18n import english_names, t
+from . import db, hours, places, search, weights
+from .i18n import t
 
 AREAS = ("小吃部", "水木", "風雲樓", "其他")
 CATEGORIES = ("麵食", "飯類", "輕食", "速食")
@@ -61,6 +61,7 @@ class Restaurant:
     waiting: str | None = None
     lightness: str | None = None
     type: str | None = None
+    zhuyin: str | None = None  # 見 search.py
 
     @cached_property
     def types(self):
@@ -118,11 +119,6 @@ class Restaurant:
 
     def status(self, moment=None):
         return hours.status(self.open_hours, moment or hours.now())
-
-    def matches(self, keyword):
-        # 兩種語言的店名與地點都能搜尋
-        text = " ".join((self.name, self.area_group, self.area, self.description, *english_names(self)))
-        return keyword.lower() in text.lower()
 
 
 def _to_int(value, default=None):
@@ -272,14 +268,14 @@ def _check(values):
 UPDATE = """
 UPDATE restaurants SET category=:category, description=:description,
        price_min=:price_min, price_max=:price_max, open_hours=:open_hours,
-       waiting=:waiting, lightness=:lightness, type=:type
+       waiting=:waiting, lightness=:lightness, type=:type, zhuyin=:zhuyin
 WHERE name=:name AND area=:area
 """
 INSERT = """
 INSERT INTO restaurants(name, area, category, description, price_min, price_max,
-                        open_hours, waiting, lightness, type)
+                        open_hours, waiting, lightness, type, zhuyin)
 SELECT :name, :area, :category, :description, :price_min, :price_max,
-       :open_hours, :waiting, :lightness, :type
+       :open_hours, :waiting, :lightness, :type, :zhuyin
 WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name=:name AND area=:area)
 """
 
@@ -300,6 +296,7 @@ def read_csv(path):
         for column in ("open_hours", "waiting", "lightness", "type"):
             values[column] = (row.get(column) or "").strip()
         _check(values)
+        values["zhuyin"] = search.zhuyin(values["name"])  # 預先算好，搜尋時不必再轉換
         yield values
 
 
@@ -313,7 +310,7 @@ def sync_from_csv(path):
 
 SELECT = """
 SELECT r.id, r.name, r.category, r.area, r.description, r.picks, r.price_min, r.price_max, r.open_hours,
-       r.waiting, r.lightness, r.type,
+       r.waiting, r.lightness, r.type, r.zhuyin,
        ROUND(AVG(v.rating), 1) AS avg_rating, COUNT(v.id) AS review_count
 FROM restaurants r LEFT JOIN reviews v ON v.restaurant_id = r.id
 """
@@ -388,13 +385,18 @@ def available(restaurants, filters, groups=(), moment=None):
 
 
 def apply_filters(restaurants, filters, groups=(), use_search=True, moment=None):
-    """餐廳列表：必要條件與偏好都要全部符合。"""
-    matched = [
-        r
-        for r in available(restaurants, filters, groups, moment)
-        if all(preferences(r, filters).values()) and (not use_search or r.matches(filters.search))
-    ]
-    return sort_restaurants(matched, filters.sort)
+    """餐廳列表：必要條件與偏好都要全部符合。
+
+    有搜尋文字時，讀音相近的店一律排在文字符合的後面；預設排序再依符合程度排列。
+    """
+    matched = [r for r in available(restaurants, filters, groups, moment) if all(preferences(r, filters).values())]
+    if not use_search or not filters.search:
+        return sort_restaurants(matched, filters.sort)
+    ranks = {r.id: search.rank(r, filters.search) for r in matched}
+    found = sort_restaurants([r for r in matched if ranks[r.id] is not None], filters.sort)
+    if filters.sort == "default":
+        return sorted(found, key=lambda r: ranks[r.id])
+    return sorted(found, key=lambda r: ranks[r.id] >= search.SAME_SOUND)
 
 
 @dataclass(frozen=True)

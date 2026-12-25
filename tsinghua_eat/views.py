@@ -12,8 +12,8 @@ from htpy import (
 )
 from markupsafe import Markup
 
-from . import catalog, i18n, members, places, ranking
-from .i18n import group_name, shop_area, shop_hours, shop_info, shop_name, t
+from . import catalog, hours, i18n, members, places, ranking, search
+from .i18n import group_name, hours_note, shop_area, shop_info, shop_name, t
 
 CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
 
@@ -108,7 +108,8 @@ def nav_links(tab, filters, user):
     return nav("#nav.main-nav", aria_label=t("主選單"))[
         (
             a(
-                href=url_for(f"main.{name}") + filters.query(),
+                # 房間有自己的條件，網址不帶列表的篩選與搜尋
+                href=url_for(f"main.{name}") + ("" if name == "rooms" else filters.query()),
                 aria_current="page" if name == tab else None,
             )[svg(viewBox="0 0 24 24", aria_hidden="true")[path(d=ICONS[name])],
                 text,
@@ -470,6 +471,13 @@ def restaurants_page(filters, result, groups, known, matches, relaxations):
 
 
 def results(filters, result, relaxations):
+    moment = hours.now()
+    similar = [r for r in result.items if filters.search and search.sounds_alike(r, filters.search)]
+    matched = result.items[: len(result.items) - len(similar)]  # 讀音相近的店一定排在最後
+
+    def menu(restaurants):
+        return div(".menu")[(article(".restaurant")[menu_row(r, hours_note(r, moment), r.status(moment))] for r in restaurants)]
+
     return div(
         "#results",
         # 在彈窗中評價或調整群組後，重新載入目前這一頁的結果
@@ -480,7 +488,8 @@ def results(filters, result, relaxations):
         hx_swap="outerHTML",
         hx_disinherit="*",
     )[
-        div(".menu")[(article(".restaurant")[menu_row(r, shop_hours(r), r.status())] for r in result.items)],
+        matched and menu(matched),
+        similar and [h2(".similar")[t("讀音相近的店")], menu(similar)],
         pagination(filters, result)
         if result.total
         else div(".empty")[
@@ -498,7 +507,7 @@ def menu_row(r, note, status=None):
         div(".row-main")[
             h3[details_button(r, shop_name(r), ".row-link")],
             p[place(r), rating and span(".rating")[rating]],
-            p(".hours")[open_status(status), note],
+            p(".hours")[open_status(status), status and t("・"), span[note]],
         ],
         price(r),
     ]
