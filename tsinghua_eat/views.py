@@ -3,7 +3,6 @@ import json
 from collections import Counter
 from functools import lru_cache, wraps
 from math import radians
-from urllib.parse import quote
 
 from flask import url_for
 from htpy import (
@@ -603,11 +602,10 @@ def ticket(r):
 
 
 def details(r, user, groups, reviews_section, own_review):
-    map_url = "https://www.google.com/maps/search/?api=1&query=" + quote(f"{r.name} 國立清華大學")
     return fragment[
         div(".details-head")[shop_icon(r), div[h2[shop_name(r)], original_name(r), p[place(r)]], price(r)],
         div(".info")[
-            p[shop_area(r), t("，"), a(href=map_url, target="_blank", rel="noopener")[t("在 Google 地圖查看")]],
+            p[shop_area(r), t("，"), a(href=places.map_url(r.area), target="_blank", rel="noopener")[t("在 Google 地圖查看")]],
             (p[icon == "🕒" and open_status(r.status()), text] for icon, text in shop_info(r)),
             r.types and p[t("餐廳類型：{value}", value=listed(r.types))],
             r.waiting and p[t("等待時間：{value}", value=t(r.waiting))],
