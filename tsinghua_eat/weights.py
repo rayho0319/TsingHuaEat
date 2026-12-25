@@ -4,6 +4,7 @@
 
 以 BASE = 3 為例，符合 1、2、3、4、5 項的權重是 1、3、9、27、81。
 一項都不符合時權重為 0，不會被抽中；沒有設定任何偏好時，每家機會相同。
+只設定一項偏好時，不符合的餐廳也能抽中，權重是 1/3，否則放寬候選會和完全符合一樣。
 
 使用者同意提供位置時，再乘上距離係數，離得越近機會越高：
 
@@ -21,7 +22,7 @@ def weight(preferences):
     if not preferences:
         return 1
     matched = sum(preferences.values())
-    return BASE ** (matched - 1) if matched else 0
+    return BASE ** (matched - 1) if matched or len(preferences) == 1 else 0
 
 
 def distance_factors(distances):

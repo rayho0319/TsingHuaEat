@@ -274,29 +274,35 @@ class Options:
     """可以抽的餐廳：[(餐廳, 票數), ...]。"""
 
     exact: list  # 符合合併後的每一項條件
-    drawable: list  # 至少符合一項，也就是放寬候選（包含完全符合的店）
+    drawable: list  # 放寬候選（包含完全符合的店）
     asked: int  # 所有人提出的條件總數
+    single: bool  # 合併後只有一項條件，放寬候選不要求符合
 
 
 def candidates(restaurants, people, moment=None):
-    """同一項條件取所有人的聯集：符合其中一位設定的內容，就算符合那一項。"""
+    """同一項條件取所有人的聯集：符合其中一位設定的內容，就算符合那一項。
+
+    放寬候選至少要符合一項；合併後只有一項時不要求符合，但候選群組仍只抽群組內的餐廳。
+    """
     shared = catalog.Filters(
         budget=min(m.filters.budget for m in people), open_now=any(m.filters.open_now for m in people)
     )
     excluded = _excluded(people)
-    exact, drawable, asked = [], [], 0
+    exact, drawable, asked, single = [], [], 0, False
     for r in catalog.available(restaurants, shared, moment=moment):
         if r.id in excluded:
             continue
         checks = [(name, ok) for m in people for name, ok in m.checks(r).items()]
         asked = len(checks)
+        names = {name for name, _ in checks}
+        single = len(names) == 1 and "候選群組" not in names
         met = {name for name, ok in checks if ok}
         votes = sum(ok for _, ok in checks)
-        if met == {name for name, _ in checks}:
+        if met == names:
             exact.append((r, votes))
-        if met or not checks:
+        if met or not checks or single:
             drawable.append((r, votes))
-    return Options(exact, drawable, asked)
+    return Options(exact, drawable, asked, single)
 
 
 # ---- 抽選 ----

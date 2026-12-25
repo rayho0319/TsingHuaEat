@@ -208,6 +208,12 @@ class Filters:
         return LIGHTNESS_CHOICES[self.lightness] != "不限"
 
     @property
+    def single_preference(self):
+        """只設定一項偏好；這時放寬候選不要求符合。"""
+        limits = (self.areas, self.categories, self.types, self.waits_limited, self.lightness_limited)
+        return sum(map(bool, limits)) == 1
+
+    @property
     def active_count(self):
         """已調整的篩選條件數量，不含搜尋與排序。"""
         return sum(
@@ -396,7 +402,7 @@ class Matches:
     """目前條件下的家數，以及沒有店完全符合時的放寬建議。"""
 
     exact: int  # 符合全部條件
-    drawable: int  # 至少符合一項偏好，也就是抽選的放寬候選
+    drawable: int  # 抽選的放寬候選，見 draw_candidates
     relaxations: list  # [(說明, Filters, 放寬後的家數), ...]
 
 
@@ -438,13 +444,14 @@ def relaxations(restaurants, filters, groups=(), use_search=True, moment=None):
 
 
 def draw_candidates(restaurants, filters, groups=(), moment=None, position=None, exact=False):
-    """抽選：符合必要條件，且至少符合一項偏好。回傳 [(餐廳, 權重), ...]。
+    """抽選：符合必要條件，且至少符合一項偏好；只有一項偏好時不要求符合。回傳 [(餐廳, 權重), ...]。
 
     exact 為真時，只留下符合全部偏好的餐廳。
     position 是使用者同意提供的（緯度, 經度），有提供時離得越近權重越高。
     """
     checked = [(r, preferences(r, filters)) for r in available(restaurants, filters, groups, moment)]
-    candidates = [(r, weights.weight(p)) for r, p in checked if (all if exact else any)(p.values()) or not p]
+    weighted = [(r, weights.weight(p)) for r, p in checked if not exact or all(p.values())]
+    candidates = [(r, w) for r, w in weighted if w]
     if position is None:
         return candidates
     factors = weights.distance_factors([places.distance(r.area, position) for r, _ in candidates])
