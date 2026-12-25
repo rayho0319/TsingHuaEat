@@ -72,7 +72,7 @@ uv run pywrangler d1 execute tsinghua-eat --remote --file=build/hours.sql
 | `tsinghua_eat/translations.py` | 英文版的文字與店名 |
 | `tsinghua_eat/wheel.py` | 轉盤抽選 |
 | `tsinghua_eat/weights.py` | 抽選權重公式 |
-| `tsinghua_eat/places.py` | 建築座標（© OpenStreetMap 貢獻者）與距離計算 |
+| `tsinghua_eat/places.py` | 建築的 Google 地圖地點與距離計算 |
 | `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |
 | `tsinghua_eat/saved.py` | 儲存的篩選條件 |

@@ -1,6 +1,7 @@
 import random
 from collections import Counter
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -276,12 +277,21 @@ def test_csv_mistakes_name_the_restaurant_and_column(app, tmp_path, column, valu
         catalog.sync_from_csv(path)
 
 
-FOOD_COURT = places.BUILDINGS["小吃部"]
+FOOD_COURT = places.BUILDINGS["小吃部"].position
 
 
 def test_every_restaurant_area_has_a_position(app):
     with app.app_context():
         assert [r.area for r in catalog.all_restaurants() if places.locate(r.area) is None] == []
+
+
+def test_map_link_opens_the_building():
+    url = places.map_url("風雲2樓")
+    assert url == places.map_url("風雲4樓") != places.map_url("小吃部")
+    assert parse_qs(urlsplit(url).query) == {
+        "api": ["1"], "query": ["國立清華大學 風雲樓"], "query_place_id": [places.BUILDINGS["風雲"].place_id],
+    }
+    assert "query_place_id" not in places.map_url("新大樓")
 
 
 def test_distance_and_factor():
