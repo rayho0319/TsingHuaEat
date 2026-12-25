@@ -180,8 +180,11 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .row-link:focus-visible { outline: 0; }
 .row-link:focus-visible::after { outline: 3px solid var(--focus); outline-offset: -3px; }
 .row-main p { color: var(--muted); font-size: 14px; }
-.row-main .hours { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row-main .hours { font-variant-numeric: tabular-nums; }
+.similar { margin: 28px 0 10px; font-size: 18px; }
+.hours span:last-child { display: inline-block; } /* 放不下時，整段時間換到下一行 */
 .status { margin-right: 8px; font-weight: 700; }
+.hours .status { margin-right: 0; }
 .status.open { color: var(--open); }
 .rating { margin-left: 10px; color: var(--ink); font-weight: 700; white-space: nowrap; }
 .price { color: var(--red); font-size: 19px; font-weight: 800; line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums; }

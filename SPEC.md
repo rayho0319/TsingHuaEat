@@ -48,6 +48,8 @@ tsinghua_eat/views.py       畫面元件
 tsinghua_eat/catalog.py     餐廳資料、篩選、排序、分頁
 tsinghua_eat/wheel.py       轉盤抽選
 tsinghua_eat/weights.py     抽選權重公式
+tsinghua_eat/search.py      搜尋：文字、跳字、別名與注音比對
+tsinghua_eat/readings.py    常用字的注音對照表（自動產生）
 tsinghua_eat/places.py      建築座標與距離計算
 tsinghua_eat/hours.py       營業時間解析與營業中判斷
 tsinghua_eat/members.py     帳號、評價、按讚、群組
@@ -68,6 +70,7 @@ static/                     style.css、app.js、vendor/htmx.min.js
 scripts/python_share.py     Python 占比檢查
 scripts/build_worker.py     整理 Workers 部署檔案，由 CSV 產生 D1 的 SQL
 scripts/update_hours.py     依總務處公告更新營業時間
+scripts/build_readings.py   產生注音對照表
 tests/                      自動化測試
 ```
 
@@ -121,17 +124,32 @@ tests/                      自動化測試
 - 區域由 `area` 文字判斷：包含「小吃部」「水木」「風雲」者歸入對應區域，其餘歸入「其他」。
 - 變更任何條件後，列表回到第 1 頁。
 - 按「上一頁」「下一頁」只更換列表內容並捲回頁首，網址不變，也不記錄頁碼；重新整理後回到第 1 頁。
-- 篩選狀態存在網址參數中，重新整理、切換頁面或分享連結都會保留。
+- 篩選狀態存在網址參數中，重新整理、切換頁面或分享連結都會保留。「一起選」的網址不帶這些參數，因為房間有自己的條件。
 - 營業狀態在每次篩選與抽選時由伺服器重新判斷，列表與詳情會標示「營業中」「休息中」「今日公休」或「暫停營業」（臨時停業）。
 - 條件區有「套用條件」與「儲存條件」按鈕，見 F9。
 - 「清除條件」會還原所有篩選、搜尋、排序與每頁筆數。
 
 ### F2 餐廳列表
 
-- **搜尋**：不分大小寫，比對店名、區域與描述。
+- **搜尋**：不分大小寫，以空格分開的每個詞都要符合。預設排序時，依下列順序排列：
+
+  | 順序 | 符合方式 | 例子 |
+  |--:|---|---|
+  | 1 | 中英文店名包含輸入的字 | 咖哩 |
+  | 2 | 店名依序有這些字，中間可以跳過 | 蘇牛 → 蘇記牛肉麵 |
+  | 3 | 區域、餐點種類、餐廳類型 | 風雲、麵食 |
+  | 4 | 別名（`search.py` 的 `ALIASES`） | 小七 |
+  | 5 | 注音相同，聲調也相同 | 祥玲 → 翔羚食堂 |
+  | 6 | 注音相同，聲調不同 | 咖喱 → 咖哩 |
+  | 7 | 注音相同並跳過中間的字，須從店名第一個字開始 | 蘇ㄋ → 蘇記牛肉麵 |
+
+  - 5 到 7 列在「讀音相近的店」標題下，選其他排序時也排在後面。
+  - 只輸入一個字時不比對同音。直接輸入注音不限字數，也可以還沒打完（`ㄋㄧ`）或只打聲母（`ㄙㄐㄋㄖㄇ`）。
+  - 不比對電話與公告。
+  - 店名的注音在匯入餐廳時算好，存在 `restaurants.zhuyin`；多音字保留每個讀音。輸入的文字以 `tsinghua_eat/readings.py` 的對照表轉換，該檔由 `scripts/build_readings.py` 產生。
 - **排序**：預設（依 ID）、評分最高、價格最低（依 `price_min`，無價格者排最後）、最常抽中（依抽選次數）。
 - **每頁筆數**：6、12（預設）、24、顯示全部。
-- **每列內容**：店名、價格、區域、種類、平均評分與評價數、營業狀態與時間。點擊整列可開啟詳情。詳情頁的圖示依店名關鍵字決定，無符合者依種類決定。
+- **每列內容**：店名、價格、區域、種類、平均評分與評價數、營業狀態與簡短時間：營業中顯示到幾點（「營業中・至 21:00」），其他顯示下次開門時間（「休息中・17:00 開門」「今日公休・週一 11:00 開門」，七天以上顯示日期）。完整時間在詳情。點擊整列可開啟詳情。詳情頁的圖示依店名關鍵字決定，無符合者依種類決定。
 - 無結果時顯示提示文字。
 
 ### F3 隨機抽選（轉盤）
@@ -282,7 +300,7 @@ tests/                      自動化測試
 - 頂欄最右邊的「中文｜EN」按鈕，目前的語言以紅底反白。按下後反白滑到另一邊，再重新載入同一頁，網址與篩選條件不變。
 - 選擇存在 `lang` cookie，保留一年，不需登入；預設中文。房間裡的每個人各自使用自己的語言。
 - 英文版站名為 T.H.E.，介面、提示、錯誤訊息、隱私權政策與餐廳資料都是英文。表單值與網址參數維持中文，所以連結在兩種語言都能使用。
-- 英文店名多為自行翻譯，詳情與抽選結果會附上中文店名。搜尋同時比對中英文店名與地點。
+- 英文店名多為自行翻譯，詳情與抽選結果會附上中文店名。搜尋同時比對中英文店名與地點，不受目前語言影響。
 - 英文的營業時間與公休由 `open_hours` 產生；寒暑假等特殊時段附上中文公告原文。
 - 使用者輸入的內容（評論、暱稱、群組與條件名稱）不翻譯；註冊時自動建立的「我的最愛」「不吃清單」沒改名時會翻譯。
 - 程式裡寫中文，由 `t()` 翻譯；漏翻時顯示中文，測試會檢查是否有遺漏。
@@ -310,7 +328,7 @@ erDiagram
 | 資料表 | 欄位 | 限制 |
 |---|---|---|
 | `users` | `id`, `google_id`, `username`, `password`, `friend_code` | `google_id`、`username` 與 `friend_code` 各自唯一；`password` 為舊版欄位，已不使用 |
-| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type` | `name` 必填；`picks` 預設 0 |
+| `restaurants` | `id`, `name`, `category`, `area`, `description`, `picks`, `price_min`, `price_max`, `open_hours`, `waiting`, `lightness`, `type`, `zhuyin` | `name` 必填；`picks` 預設 0；`zhuyin` 由店名產生，不在 CSV 中 |
 | `reviews` | `id`, `user_id`, `restaurant_id`, `rating`, `comment`, `created_at` | `rating` 1–5；(`user_id`, `restaurant_id`) 唯一 |
 | `review_events` | `user_id`, `restaurant_id`, `created_at` | 每次計入近期評論數的評論；隨使用者刪除 |
 | `review_likes` | `review_id`, `user_id` | 複合主鍵；隨評價或使用者刪除 |

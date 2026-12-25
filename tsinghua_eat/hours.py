@@ -62,11 +62,34 @@ def closures(text):
     return tuple(result)
 
 
+def _suspended(text, day):
+    return any(first <= day <= last for first, last in closures(text))
+
+
+def next_change(text, moment):
+    """營業中回傳 ("至", 今天, 結束時間)，否則回傳 ("開門", 日期, 開始時間)。
+
+    時間以當天第幾分鐘表示。一年內都沒有營業時回傳 None。
+    """
+    week = parse(text)
+    today, minute = moment.date(), moment.hour * 60 + moment.minute
+    for ahead in range(366):
+        day = today + timedelta(ahead)
+        if _suspended(text, day):
+            continue
+        for start, end in sorted(week.get(day.weekday(), ())):
+            if ahead or minute < start:
+                return "開門", day, start
+            if minute < end:
+                return "至", day, end
+    return None
+
+
 def status(text, moment):
     """回傳「營業中」「休息中」「今日公休」「暫停營業」；沒有資料時回傳 None。"""
     if not text:
         return None
-    if any(first <= moment.date() <= last for first, last in closures(text)):
+    if _suspended(text, moment.date()):
         return "暫停營業"
     spans = parse(text).get(moment.weekday())
     if not spans:

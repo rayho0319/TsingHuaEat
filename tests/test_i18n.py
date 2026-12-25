@@ -131,7 +131,9 @@ def test_english_hours(english, monkeypatch):
         "Closed on national holidays",
         "Special hours apply. Official notice (in Chinese): 每週日、國定假日暫停營業。寒假營業時間調整。",
     ]
-    assert i18n.shop_hours(shop(1, open_hours="一三四 7:00-9:00")) == "7:00–9:00"
+    assert i18n.english_hours("一三四 7:00-9:00") == "7:00–9:00"
+    assert i18n.hours_note(r, hours.now()) == "24 hours"
+    assert i18n.hours_note(shop(1, open_hours="一 7:00-9:00"), hours.now()) == "opens Mon 7:00"
 
 
 def test_plurals(english):

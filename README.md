@@ -39,7 +39,7 @@ python app.py
 
 編輯 `data/restaurants.csv` 後重新啟動即可，不需要執行其他腳本。
 
-新增或改名餐廳時，在 `tsinghua_eat/translations.py` 的 `SHOPS` 補上英文店名；沒有補的店，英文版會顯示中文店名。
+新增或改名餐廳時，在 `tsinghua_eat/translations.py` 的 `SHOPS` 補上英文店名；沒有補的店，英文版會顯示中文店名。常見的別名（例如「小七」）可以加在 `tsinghua_eat/search.py` 的 `ALIASES`；搜尋用的注音會自動產生。
 
 營業時間可以從[總務處公告](https://ddfm.site.nthu.edu.tw/p/404-1494-256455.php?Lang=zh-tw)自動更新，只會改 `open_hours` 與 `description`：
 
@@ -72,6 +72,7 @@ uv run pywrangler d1 execute tsinghua-eat --remote --file=build/hours.sql
 | `tsinghua_eat/translations.py` | 英文版的文字與店名 |
 | `tsinghua_eat/wheel.py` | 轉盤抽選 |
 | `tsinghua_eat/weights.py` | 抽選權重公式 |
+| `tsinghua_eat/search.py`、`readings.py` | 搜尋與注音對照表 |
 | `tsinghua_eat/places.py` | 建築的 Google 地圖地點與距離計算 |
 | `tsinghua_eat/hours.py` | 營業時間與營業中判斷 |
 | `tsinghua_eat/members.py` | 帳號、評價、群組 |

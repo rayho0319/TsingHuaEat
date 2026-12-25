@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS restaurants(
     open_hours TEXT,
     waiting TEXT,
     lightness TEXT,
-    type TEXT
+    type TEXT,
+    zhuyin TEXT  -- 店名的注音，搜尋用；匯入餐廳時由 search.zhuyin 產生
 );
 CREATE TABLE IF NOT EXISTS reviews(
     id INTEGER PRIMARY KEY,
@@ -137,7 +138,7 @@ def init():
         # 舊版資料庫可能沒有這些欄位
         columns = {row["name"] for row in c.execute("PRAGMA table_info(restaurants)")}
         added = {"price_min": "INTEGER", "price_max": "INTEGER"}
-        added |= dict.fromkeys(("open_hours", "waiting", "lightness", "type"), "TEXT")
+        added |= dict.fromkeys(("open_hours", "waiting", "lightness", "type", "zhuyin"), "TEXT")
         for column, kind in added.items():
             if column not in columns:
                 c.execute(f"ALTER TABLE restaurants ADD COLUMN {column} {kind}")
