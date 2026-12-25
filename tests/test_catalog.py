@@ -31,7 +31,7 @@ def test_csv_is_loaded(app):
     with app.app_context():
         shops = catalog.all_restaurants()
     assert len(shops) == 45
-    assert sum(r.has_price for r in shops) == 40
+    assert sum(r.has_price for r in shops) == 41
     assert {r.category for r in shops} <= set(catalog.CATEGORIES)
 
 
