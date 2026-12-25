@@ -13,7 +13,7 @@ from . import catalog, db, hours, saved, weights, wheel
 from .i18n import t
 from .members import UserError
 
-LIFETIME = timedelta(hours=3)
+LIFETIME = timedelta(minutes=90)
 MAX_MEMBERS = 20
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 
