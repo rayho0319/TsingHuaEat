@@ -108,10 +108,17 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .pitch h1 { width: fit-content; padding: 12px 6px 14px 12px; border: 2px solid var(--red); font-size: clamp(30px, 9.5vw, 60px); line-height: 1.2; letter-spacing: .06em; }
 .pitch span { display: inline-block; } /* 只在逗號後換行 */
 .pitch > p { margin-top: 12px; font-size: 17px; }
-#pickActions, .exact-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#pickActions { display: grid; align-content: start; gap: 10px; }
+/* 按鈕寬度固定，不隨家數的位數改變，左右邊緣才會對齊 */
+#pickActions > .pick, .exact-actions { width: min(100%, 408px); }
+.exact-actions { display: grid; gap: 10px; }
 #pickActions { min-height: 58px; margin-top: 22px; }
 .pitch .pick { min-height: 58px; padding: 10px 26px; font-size: 20px; }
-.pitch .quiet { min-height: 58px; }
+.pitch .quiet { min-height: 58px; padding-inline: 8px; font-variant-numeric: tabular-nums; }
+@media (min-width: 360px) {
+    .exact-actions { grid-template-columns: 5fr 3fr; }
+    .exact-actions > :only-child { grid-column: 1 / -1; }
+}
 .pick-hint { width: 100%; font-size: 15px; }
 .match-counts { display: flex; flex-wrap: wrap; gap: 2px 18px; width: 100%; font-weight: 600; }
 .match-counts b { color: var(--red); font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -397,6 +404,7 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
 @media (min-width: 1120px) {
     .picker-grid { grid-template-columns: minmax(0, 1fr) 600px; gap: 40px; align-items: center; }
     .pitch h1 { padding: 16px 12px 18px 18px; font-size: 44px; }
+    #pickActions > .pick, .exact-actions { width: 100%; } /* 與標題框同寬 */
 }
 
 @media (prefers-reduced-motion: reduce) {
