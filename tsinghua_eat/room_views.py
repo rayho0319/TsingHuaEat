@@ -3,6 +3,7 @@
 會隨其他成員改變的部分（票數、名單、抽選）都有固定 ID，每次同步時各自替換，
 自己正在操作的表單欄位不會被重新產生。
 """
+import json
 from functools import lru_cache
 
 import segno
@@ -15,7 +16,7 @@ from markupsafe import Markup
 
 from . import catalog, i18n, views
 from .i18n import shop_name, t
-from .views import EXACT, MODAL, SILENT
+from .views import MODAL, SILENT
 
 # 同一時間只送一個請求：同步遇到其他請求時略過，操作則排隊，避免舊畫面蓋掉新畫面
 POLL_SYNC = {"hx-sync": "#room:drop"}
@@ -122,13 +123,20 @@ def room_page(room, me, people, tally, options, last, groups, known, contacts):
     ]
 
 
-def live(room, me, people, tally, options, last, known, contacts, fresh):
-    """同步用的片段：每一塊都替換畫面上相同 ID 的元素。fresh 代表有還沒播放的抽選。"""
+def live(room, me, people, tally, options, last, known, contacts, fresh, groups=None, ask=None):
+    """同步用的片段：每一塊都替換畫面上相同 ID 的元素。
+
+    fresh 代表有還沒播放的抽選；有提供 groups 時一併替換自己的表單；ask 為要在彈窗詢問的內容。
+    """
     return fragment[
         poll(room, oob=True),
         draw_panel(room, me, people, tally, options, last, oob=True, fresh=fresh),
         member_list(room, me, people, contacts, oob=True),
-        counts(tally, people, known, oob=True),
+        # 表單內已經有最新的票數
+        filter_form(room, me, people, tally, groups, known, oob=True)
+        if groups is not None
+        else counts(tally, people, known, oob=True),
+        ask and div("#modalBody", hx_swap_oob="innerHTML")[ask],
         fresh and last and div("#modalBody", hx_swap_oob="innerHTML")[wheel(room, me, last)],
     ]
 
@@ -141,6 +149,7 @@ def poll(room, oob=False):
     )[
         input(type="hidden", name="version", value=str(room.version)),
         input(type="hidden", name="spins", value=str(room.spins)),
+        input(type="hidden", name="locked", value=str(room.ready)),
     ]
 
 
@@ -180,11 +189,26 @@ def draw_panel(room, me, people, tally, options, last, oob=False, fresh=False):
     ]
 
 
-def draw_button(room, text, selector, exact=False):
+def draw_button(room, text, selector, exact=False, anyway=False):
+    """anyway 代表房主已經知道有人還沒確定，仍然要抽。"""
+    values = {name: "1" for name, on in (("exact", exact), ("anyway", anyway)) if on}
     return button(
-        selector, ACTION | (EXACT if exact else {}), type="button",
+        selector, ACTION | ({"hx-vals": json.dumps(values)} if values else {}), type="button",
         hx_post=url_for("main.draw_room", token=room.token), hx_disabled_elt="this",
     )[text]
+
+
+def confirm_draw(room, waiting, exact):
+    """還有人沒確定時，抽選前先詢問房主。"""
+    return div(".confirm-draw")[
+        h2[t("還有 {n} 人沒確定條件", n=len(waiting))],
+        ul[(li[b(translate="no")[m.username], m.id == room.host_id and t("（你）")] for m in waiting)],
+        p[t("現在抽的話，會用他們目前選的條件。確定要抽嗎？")],
+        div(".actions")[
+            draw_button(room, t("仍要抽"), ".primary", exact, anyway=True),
+            form(method="dialog")[button(".secondary")[t("再等一下")]],
+        ],
+    ]
 
 
 def merged_note(tally, people):
@@ -210,13 +234,17 @@ def merged_note(tally, people):
 
 def member_list(room, me, people, contacts, oob=False):
     return section("#roomMembers", hx_swap_oob=oob and "true")[
-        h2[t("成員（{n}）", n=len(people))],
+        div(".members-head")[
+            h2[t("成員（{n}）", n=len(people))], small[t("{n} 人已確定", n=sum(m.ready for m in people))]
+        ],
         ul(".members")[
             (
-                li[
+                # 有固定 ID，狀態改變時外框才會有漸變效果
+                li(f"#member-{m.id}", class_={"ready": m.ready})[
                     span[
                         b(translate="no")[m.username], m.id == room.host_id and t("（房主）"), m.id == me and t("（你）")
                     ],
+                    m.ready and span(".ready-mark")[t("已確定")],
                     m.id != me
                     and m.id not in contacts
                     and button(
@@ -284,6 +312,20 @@ def filter_form(room, me, people, tally, groups, known, oob=False):
         hx_swap_oob=oob and "true",
     )[
         div(".panel-head")[h2[t("我的條件")], small[t("數字是選的人數")]],
+        # 確定後整組欄位停用，取消確定才能再修改
+        fieldset(".lock", disabled=bool(room.ready))[_fields(room, tally, people, mine, groups, known)],
+        div(".ready-bar")[
+            button(
+                "#readyButton.secondary.full" if room.ready else "#readyButton.primary.full", ACTION, type="button",
+                hx_post=url_for("main.room_ready", token=room.token), hx_disabled_elt="this",
+                hx_vals=json.dumps({"ready": "" if room.ready else "1"}),
+            )[t("取消確定，修改條件") if room.ready else t("確定條件")],
+        ],
+    ]
+
+
+def _fields(room, tally, people, mine, groups, known):
+    return fragment[
         div(".filter-actions")[
             button(
                 ".secondary", MODAL, type="button", hx_get=url_for("main.room_saved_filters", token=room.token),

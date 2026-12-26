@@ -29,6 +29,7 @@ class Room:
     spins: int  # 抽過幾次
     result: str | None
     kicked: int | None  # 目前使用者的狀態：None 不是成員、0 成員、1 已被移出
+    ready: int | None  # 目前使用者是否已確定條件
 
     @property
     def joined(self):
@@ -42,6 +43,7 @@ class Member:
     filters: catalog.Filters
     candidates: frozenset | None  # 候選群組的餐廳；沒有選群組時為 None
     excluded: frozenset
+    ready: bool = False  # 已確定條件
 
     def checks(self, r):
         """這位成員設定的每項條件是否符合；沒有限制的條件不列入。"""
@@ -58,7 +60,7 @@ def now():
 # ---- 房間與成員 ----
 
 SELECT = """
-SELECT r.id, r.token, r.host_id, h.username AS host_name, r.expires_at, r.version, r.spins, r.result, m.kicked
+SELECT r.id, r.token, r.host_id, h.username AS host_name, r.expires_at, r.version, r.spins, r.result, m.kicked, m.ready
 FROM rooms r JOIN users h ON h.id = r.host_id
 LEFT JOIN room_members m ON m.room_id = r.id AND m.user_id = ?
 """
@@ -190,11 +192,20 @@ def decline(room, user_id):
 
 
 def set_filters(room, user_id, filters, groups):
+    if room.ready:
+        raise UserError("條件已確定，要先取消確定才能修改", 409)
     with db.get() as c:
         c.execute(
             "UPDATE room_members SET query = ?, group_id = ?, exclude_id = ? WHERE room_id = ? AND user_id = ?",
             (*saved.encode(filters, groups), room.id, user_id),
         )
+        _changed(c, room.id)
+
+
+def set_ready(room, user_id, ready):
+    """確定或取消確定自己的條件；確定後條件會鎖定。"""
+    with db.get() as c:
+        c.execute("UPDATE room_members SET ready = ? WHERE room_id = ? AND user_id = ?", (int(ready), room.id, user_id))
         _changed(c, room.id)
 
 
@@ -218,10 +229,11 @@ def members(room):
             replace(filters, exclude=row["exclude_id"] or 0),
             frozenset(items.get(row["group_id"], ())) if row["group_id"] else None,
             frozenset(items.get(row["exclude_id"], ())),
+            bool(row["ready"]),
         )
 
     rows = c.execute(
-        """SELECT m.user_id, u.username, m.query, m.group_id, m.exclude_id
+        """SELECT m.user_id, u.username, m.query, m.group_id, m.exclude_id, m.ready
            FROM room_members m JOIN users u ON u.id = m.user_id
            WHERE m.room_id = ? AND m.kicked = 0 ORDER BY m.user_id != ?, m.rowid""",
         (room.id, room.host_id),

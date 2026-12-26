@@ -235,9 +235,22 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 #roomDraw .pick { min-height: 58px; font-size: 20px; }
 .last-spin .link { font-size: 16px; }
 #roomMembers { margin-top: 24px; }
+.members-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.members-head small { color: var(--muted); font-size: 14px; }
 .members { margin: 8px 0 0; padding: 0; border-top: 2px solid var(--red); list-style: none; }
 .members li { display: flex; align-items: center; gap: 4px; min-height: 52px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .members li > :first-child { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+/* 已確定條件的成員：紅框加上印章 */
+#roomMembers .members { display: grid; gap: 6px; padding-top: 8px; }
+#roomMembers li { padding-inline: 12px 4px; border: 2px solid transparent; border-bottom: 1px solid var(--line); transition: border-color .3s, background-color .3s; }
+#roomMembers .ready { border: 2px solid var(--red); background: var(--slip); }
+.ready-mark { flex: none; margin-right: 6px; padding: 1px 8px; border: 2px solid var(--red); color: var(--red); font-size: 13px; font-weight: 800; transform: rotate(-4deg); }
+.lock { display: contents; }
+.lock:disabled > * { opacity: .6; }
+.lock:disabled :is(input, select, label, button) { cursor: not-allowed; }
+.ready-bar { position: sticky; bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); z-index: 2; padding: 10px 12px; border-top: 2px solid var(--red); background: var(--slip); }
+.confirm-draw ul { margin: 12px 0; padding-left: 1.3em; overflow-wrap: anywhere; }
+.confirm-draw .actions { margin-top: 20px; }
 .votes { display: inline-grid; flex: none; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border: 1.5px solid var(--red); border-radius: 12px; background: var(--slip); color: var(--red); font-size: 13px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 .votes.none { border-color: var(--line); color: var(--muted); font-weight: 400; }
 :checked ~ .votes { background: var(--red); border-color: var(--red); color: #fff; }
@@ -361,6 +374,7 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .main-nav a:hover { background: var(--tint); }
     .main-nav [aria-current] { border-bottom-color: var(--red); color: var(--red); }
     #toast { bottom: 24px; }
+    .ready-bar { bottom: 0; }
     .picker-grid { padding-block: 40px 48px; }
     .chips { grid-template-columns: repeat(2, 1fr); }
     .chips.of-3 { grid-template-columns: repeat(3, auto); }

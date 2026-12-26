@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS room_members(
     group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
     exclude_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
     kicked INTEGER NOT NULL DEFAULT 0,
+    ready INTEGER NOT NULL DEFAULT 0,  -- 1 代表已確定條件，取消前不能修改
     PRIMARY KEY(room_id, user_id)
 );
 CREATE TABLE IF NOT EXISTS room_invites(
@@ -147,4 +148,6 @@ def init():
         for column in ("google_id", "friend_code"):
             if column not in columns:
                 c.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+        if "ready" not in {row["name"] for row in c.execute("PRAGMA table_info(room_members)")}:
+            c.execute("ALTER TABLE room_members ADD COLUMN ready INTEGER NOT NULL DEFAULT 0")
         c.executescript(INDEXES + BACKFILL)

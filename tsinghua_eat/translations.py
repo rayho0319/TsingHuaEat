@@ -423,6 +423,15 @@ TEXTS = {
     "合併條件：": "Combined filters: ",
     "還沒有人設定": "none yet",
     "成員（{n}）": "Members ({n})",
+    "{n} 人已確定": "{n} ready",
+    "已確定": "Ready",
+    "確定條件": "I'm ready",
+    "取消確定，修改條件": "Not ready, edit filters",
+    "條件已確定，要先取消確定才能修改": "You're marked as ready. Undo that before changing filters.",
+    "還有 {n} 人沒確定條件": ("{n} person isn't ready yet", "{n} people aren't ready yet"),
+    "現在抽的話，會用他們目前選的條件。確定要抽嗎？": "If you draw now, their current filters will be used. Draw anyway?",
+    "仍要抽": "Draw anyway",
+    "再等一下": "Wait",
     "（房主）": " (host)",
     "（你）": " (you)",
     "加 {name} 為好友": "Add {name} as a friend",
@@ -487,8 +496,8 @@ TEXTS = {
     "暱稱、評分、評論、評價時間和讚數，任何人都看得到。群組、儲存的條件和好友名單只有你自己看得到。": (
         "Anyone can see nicknames, ratings, comments, review times and like counts. Only you can see your groups, saved filters and friends."
     ),
-    "在房間裡，其他成員會看到你的暱稱、每個選項的人數、預算最低的人是誰，以及抽選結果；看不到你其他的選擇和群組內容。": (
-        "In a room, other members see your nickname, how many people chose each option, who has the lowest budget, and the draw results. They can't see your other choices or what's in your groups."
+    "在房間裡，其他成員會看到你的暱稱、每個選項的人數、預算最低的人是誰、你是否已確定條件，以及抽選結果；看不到你其他的選擇和群組內容。": (
+        "In a room, other members see your nickname, how many people chose each option, who has the lowest budget, whether you're ready, and the draw results. They can't see your other choices or what's in your groups."
     ),
     "位置": "Location",
     "只有在你勾選「離我越近，越容易抽中」並同意後才會取得，用來計算當次抽選的距離，不會儲存。": (
