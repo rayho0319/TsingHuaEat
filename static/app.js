@@ -20,7 +20,7 @@ document.addEventListener('failure', e => {
     if (!slot) return showToast(e.detail.value);
     slot.textContent = e.detail.value;
     slot.hidden = false;
-    e.target.querySelector('input:not([type=range]), textarea')?.focus();
+    e.target.querySelector('input:not([type=range], [type=radio]), textarea')?.focus();
 });
 document.addEventListener('close-modal', () => modal.close());
 document.addEventListener('htmx:sendError', e => {
@@ -75,7 +75,8 @@ document.addEventListener('input', e => {
     const form = e.target.closest('[data-needs-change]');
     if (!form) return;
     form.querySelector('button').disabled = [...form.querySelectorAll('input, textarea')]
-        .every(field => field.value.trim() === field.defaultValue.trim());
+        .every(field => field.type === 'radio' ? field.checked === field.defaultChecked
+            : field.value.trim() === field.defaultValue.trim());
 });
 
 document.addEventListener('input', e => {

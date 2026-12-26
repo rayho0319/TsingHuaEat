@@ -13,6 +13,8 @@
     --focus: #1769e0;
     --nav-height: 60px;
     --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 3h10L6 10z' fill='%23b5121b'/%3E%3C/svg%3E");
+    --star-full: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.2 1.2-6.5L2.5 9.5l6.6-.9z' fill='%23b5121b' stroke='%23b5121b' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --star-empty: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.2 1.2-6.5L2.5 9.5l6.6-.9z' fill='none' stroke='%23b5121b' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E");
     --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12l6 6L20 6' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E");
 }
 
@@ -329,7 +331,15 @@ dialog::backdrop { background: #2b1214b8; }
 .reviews-head { margin: 26px 0 8px; }
 .reviews-head select { width: auto; font-size: 15px; }
 .review { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.stars { margin-left: 8px; color: #8a5a00; letter-spacing: 1px; }
+.star-picker { display: flex; min-width: 0; margin: 10px 0 0 -6px; padding: 0; border: 0; }
+.star-picker legend { padding: 0 0 0 6px; margin-bottom: 2px; }
+.star { position: relative; width: 48px; height: 48px; background: var(--star-empty) center / 34px no-repeat; cursor: pointer; transition: transform .15s; }
+.star input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* 選到的星與左邊每一顆都填滿；滑鼠移過時先預覽 */
+.star-picker:not(:has(.star:hover)) .star:is(:has(:checked), :has(~ .star :checked)), .star:hover, .star:has(~ .star:hover) { background-image: var(--star-full); }
+.star:hover { transform: scale(1.12); }
+.star:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: -3px; }
+.stars { margin-left: 8px; color: var(--red); letter-spacing: 1px; }
 .like { min-height: 44px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
 .like.liked { background: var(--red); border-color: var(--red); color: #fff; }
 #toast { position: fixed; left: 50%; bottom: calc(var(--nav-height) + 16px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; display: none; width: max-content; max-width: 90vw; padding: 12px 18px; background: var(--ink); color: #fff; font-weight: 600; }

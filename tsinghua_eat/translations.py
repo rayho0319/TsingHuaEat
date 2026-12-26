@@ -255,7 +255,7 @@ TEXTS = {
     "按讚，目前 {n} 個讚": ("Like, {n} like so far", "Like, {n} likes so far"),
     "我的評價": "My review",
     "留下評價": "Write a review",
-    "星等 ": "Rating ",
+    "星等": "Rating",
     "評論（選填）": "Comment (optional)",
     "例如：牛肉麵湯頭很濃，中午要排隊…": "e.g. Rich beef broth, expect a queue at noon…",
     "改變評分或評論後才能更新。": "Change the rating or comment to update.",
