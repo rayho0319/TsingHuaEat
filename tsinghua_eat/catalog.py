@@ -14,7 +14,7 @@ TYPES = ("早餐", "午晚餐", "飲料店")
 # 由低到高排列；等待時間的滑桿選的是上限，拉到最右邊代表不限
 WAITING = ("極快", "快", "中", "慢")
 LIGHTNESS = ("輕", "中", "重")
-LIGHTNESS_CHOICES = ("輕", "不限", "重")  # 滑桿由左到右
+LIGHTNESS_ANY = (0, len(LIGHTNESS))  # 清淡程度的範圍以兩個端點表示，(0, 2) 代表輕到中
 SORTS = {
     "default": "預設排序",
     "rating": "評分最高",
@@ -142,6 +142,14 @@ def _level(value, levels, default):
     return level if 0 <= level < len(levels) else default
 
 
+def _lightness(values):
+    """兩個端點組成的範圍。只有一個值時是舊版的三選一：0 輕、1 不限、2 重。"""
+    if len(values) == 1:
+        return {"0": (0, 1), "2": (2, 3)}.get(values[0], LIGHTNESS_ANY)
+    low, high = (_to_int(value, -1) for value in values) if len(values) == 2 else LIGHTNESS_ANY
+    return (low, high) if 0 <= low < high <= len(LIGHTNESS) else LIGHTNESS_ANY
+
+
 @dataclass(frozen=True)
 class Filters:
     """所有篩選狀態都放在網址參數，重新整理或分享連結都會保留。"""
@@ -151,7 +159,7 @@ class Filters:
     categories: tuple = field(default=())
     types: tuple = field(default=())
     waiting: int = len(WAITING) - 1  # WAITING 的索引，代表可接受的上限
-    lightness: int = LIGHTNESS_CHOICES.index("不限")
+    lightness: tuple = LIGHTNESS_ANY
     group: int | None = None  # 候選群組
     exclude: int | None = None  # 排除群組；0 代表「無」，None 代表尚未設定
     open_now: bool = False
@@ -171,7 +179,7 @@ class Filters:
             categories=tuple(c for c in CATEGORIES if c in args.getlist("category")),
             types=tuple(t for t in TYPES if t in args.getlist("type")),
             waiting=_level(args.get("waiting"), WAITING, cls.waiting),
-            lightness=_level(args.get("lightness"), LIGHTNESS_CHOICES, cls.lightness),
+            lightness=_lightness(args.getlist("lightness")),
             group=_to_int(args.get("group")),
             exclude=_to_int(args.get("exclude")),
             open_now="open" in args,
@@ -190,7 +198,7 @@ class Filters:
         if self.waits_limited:
             pairs.append(("waiting", self.waiting))
         if self.lightness_limited:
-            pairs.append(("lightness", self.lightness))
+            pairs += [("lightness", end) for end in self.lightness]
         if self.group:
             pairs.append(("group", self.group))
         if self.exclude is not None:
@@ -210,7 +218,7 @@ class Filters:
 
     @property
     def lightness_limited(self):
-        return LIGHTNESS_CHOICES[self.lightness] != "不限"
+        return self.lightness != LIGHTNESS_ANY
 
     @property
     def single_preference(self):
@@ -361,7 +369,7 @@ def preferences(r, filters):
     if filters.waits_limited:
         result["等待時間"] = r.waiting in WAITING[: filters.waiting + 1]
     if filters.lightness_limited:
-        result["清淡程度"] = r.lightness == LIGHTNESS_CHOICES[filters.lightness]
+        result["清淡程度"] = r.lightness in LIGHTNESS[slice(*filters.lightness)]
     return result
 
 

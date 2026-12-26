@@ -86,6 +86,42 @@ document.addEventListener('input', e => {
     if (e.target.dataset.labels) e.target.setAttribute('aria-valuetext', label.textContent);
 });
 
+// 兩端點滑桿：端點至少隔一格，並更新文字與選到的格子
+function showRange(range) {
+    const [low, high] = range.querySelectorAll('input');
+    const text = JSON.parse(range.dataset.labels)[`${low.value},${high.value}`];
+    range.style.setProperty('--low', low.value);
+    range.style.setProperty('--high', high.value);
+    range.querySelector('output').textContent = text;
+    for (const end of [low, high]) end.setAttribute('aria-valuetext', text);
+    for (const bands of range.querySelectorAll('.bands')) {
+        [...bands.children].forEach((band, i) => band.classList.toggle('in', i >= low.value && i < high.value));
+    }
+}
+
+document.addEventListener('input', e => {
+    const range = e.target.closest('.range');
+    if (!range) return;
+    const [low, high] = range.querySelectorAll('input');
+    if (e.target === low) low.value = Math.min(low.value, high.value - 1);
+    else high.value = Math.max(high.value, +low.value + 1);
+    showRange(range);
+});
+
+// 點軌道時移動較近的端點，讓點到的那一格成為範圍的邊緣
+document.addEventListener('click', e => {
+    if (!e.target.matches('.range-track')) return;
+    const [low, high] = e.target.querySelectorAll('input');
+    if (low.matches(':disabled')) return;
+    const box = e.target.getBoundingClientRect();
+    const at = Math.min(Math.max((e.clientX - box.left) / box.width, 0), .999) * low.max;
+    const first = Math.abs(at - low.value) <= Math.abs(at - high.value);
+    const end = first ? low : high;
+    end.value = Math.floor(at) + (first ? 0 : 1);
+    showRange(e.target.closest('.range'));
+    end.dispatchEvent(new Event('change', { bubbles: true }));
+});
+
 // 依距離加權：使用者勾選後才取得位置，並只附在抽選請求的內容中
 const nearby = document.getElementById('nearby');
 let position = null;
