@@ -172,11 +172,11 @@ def test_draw_only_exact_matches(host, guest, joined):
     choose(host, joined, area="水木", category="麵食")
     exact = counts(choose(guest, joined))[0]
     for _ in range(3):
-        page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1"}).text
+        page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1", "anyway": "1"}).text
         assert page.count("--angle") == exact and "這家符合其中 2 項" in page
         spinning = page[page.index('class="actions"'):]
         assert "再抽一次" in spinning and "hx-vals" in spinning
-    page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0"}).text
+    page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "anyway": "1"}).text
     assert page.count("--angle") > exact and "hx-vals" not in page[page.index('class="actions"'):]
 
 
@@ -184,7 +184,7 @@ def test_draw_says_it_relaxes(host, room):
     page = choose(host, room, area="風雲樓", category="速食")
     assert counts(page)[0] == 0 and "沒有店完全符合" in page
     assert f"從放寬的 {counts(page)[1]} 家抽一家" in page and "只抽完全符合" not in page
-    assert host.post(room + "/draw", headers=HTMX, data={"exact": "1"}).status_code == 404
+    assert host.post(room + "/draw", headers=HTMX, data={"exact": "1", "anyway": "1"}).status_code == 404
 
 
 def test_apply_saved_filters_in_room(host, guest, joined):
@@ -214,7 +214,7 @@ def test_polling_only_answers_when_something_changed(host, guest, joined):
 
 def test_host_draws_and_everyone_sees_the_same_wheel(app, host, guest, joined):
     assert guest.post(joined + "/draw", headers=HTMX).status_code == 403
-    mine = host.post(joined + "/draw", headers=HTMX, data={"spins": "0"}).text
+    mine = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "anyway": "1"}).text
     theirs = guest.get(joined + "/live?version=1&spins=0").text
     wheel = re.compile(r'<div class="wheel" style="[^"]+">.*?</div>', re.S)
     assert wheel.search(mine)[0] == wheel.search(theirs)[0]
@@ -225,9 +225,62 @@ def test_host_draws_and_everyone_sees_the_same_wheel(app, host, guest, joined):
     assert "上次抽到" in guest.get(joined).text
 
 
+def ready(client, room, on=True):
+    page = client.post(room + "/ready", headers=HTMX, data={"ready": "1" if on else "", "locked": str(int(not on))}).text
+    assert 'id="roomFilters"' in page  # 表單跟著鎖定或解鎖
+    return page
+
+
+def locked(page):
+    return bool(re.search(r'<fieldset class="lock" disabled', page))
+
+
+def test_ready_locks_filters_and_marks_the_member(host, guest, joined):
+    choose(guest, joined, area="水木")
+    assert not locked(guest.get(joined).text) and "0 人已確定" in host.get(joined).text
+    assert locked(ready(guest, joined))
+    page = host.get(joined).text
+    assert re.findall(r'<li id="member-(\d)" class="ready"', page) == ["2"]
+    assert "1 人已確定" in page and not locked(page)  # 只鎖定自己的表單
+    # 其他分頁還沒鎖定時，也不能修改
+    response = guest.post(joined + "/filters", headers=HTMX, data={"budget": "50"})
+    assert response.status_code == 409 and "取消確定" in response.headers["HX-Trigger"].encode().decode("unicode_escape")
+    guest.post("/filters", headers=HTMX, data={"name": "午餐", "budget": "100"})
+    assert guest.post(joined + "/saved/1", headers=HTMX).status_code == 409
+    assert votes(host.get(joined).text, "area") == [0, 1, 0, 0]
+    # 同步時會讓其他分頁的表單跟上，已經一致的不重新產生
+    live = f"{joined}/live?version=1&spins=0&locked="
+    assert locked(guest.get(live + "0").text) and 'id="roomFilters"' not in guest.get(live + "1").text
+    assert not locked(ready(guest, joined, on=False)) and "0 人已確定" in host.get(joined).text
+    choose(guest, joined, area="小吃部")
+
+
+def test_draw_asks_first_unless_everyone_is_ready(app, host, guest, joined):
+    ready(host, joined)
+    choose(guest, joined, area="水木", category="麵食")
+    page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1"}).text
+    asked = page[page.index('class="confirm-draw"'):]
+    assert "還有 1 人沒確定條件" in asked and "客人" in asked and "房主" not in asked
+    assert "anyway" in asked and "exact" in asked  # 仍要抽時維持相同範圍
+    assert picks(app) == 0 and "wheel-frame" not in page
+    ready(guest, joined)
+    page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0"}).text
+    assert "wheel-frame" in page and "confirm-draw" not in page and picks(app) == 1
+    assert "2 人已確定" in host.get(joined).text  # 抽完後維持確定
+
+
+def test_old_database_gets_the_ready_column(app):
+    if app.config["CONNECT"]:
+        pytest.skip("D1 的欄位由 wrangler 新增")
+    with app.app_context(), db.get() as c:
+        c.execute("ALTER TABLE room_members DROP COLUMN ready")
+        db.init()
+        assert "ready" in {row["name"] for row in c.execute("PRAGMA table_info(room_members)")}
+
+
 def test_draw_without_candidates(app, host, room):
     choose(host, room, group="1")
-    response = host.post(room + "/draw", headers=HTMX)
+    response = host.post(room + "/draw", headers=HTMX, data={"anyway": "1"})
     assert response.status_code == 404 and "沒有符合大家條件" in toast(response)
     page = host.get(room).text
     assert "沒有店符合大家的條件" in page and counts(page) == [0, 0] and picks(app) == 0
@@ -244,7 +297,7 @@ def test_kicked_member_cannot_come_back(host, guest, joined):
     assert "被移出房間" in guest.get("/rooms").text
     assert "無法加入" in guest.get(joined).text
     assert guest.post(joined + "/join", headers=HTMX).status_code == 403
-    for path in ("/filters", "/draw"):
+    for path in ("/filters", "/draw", "/ready"):
         assert guest.post(joined + path, headers=HTMX).status_code == 403
 
 

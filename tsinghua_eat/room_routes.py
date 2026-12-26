@@ -34,10 +34,15 @@ def snapshot(room):
     }
 
 
-def live(token):
+def live(token, new_form=False, ask=None):
+    """最新的片段。new_form 為真，或確定狀態與畫面上不同時，也重新產生自己的表單；ask 為要詢問房主的內容。"""
     room = rooms.find_joined(token, user_id())
     fresh = room.spins > request.values.get("spins", room.spins, type=int)
-    return str(room_views.live(**snapshot(room)[1], fresh=fresh))
+    if new_form or request.values.get("locked", room.ready, type=int) != room.ready:
+        groups = members.groups(user_id())
+    else:
+        groups = None
+    return str(room_views.live(**snapshot(room)[1], fresh=fresh, groups=groups, ask=ask)), fresh
 
 
 @bp.get("/rooms", endpoint="rooms")
@@ -73,7 +78,7 @@ def room_live(token):
         return go("main.rooms", "你已被移出房間" if found.kicked else "你已離開房間")
     if request.args.get("version", type=int) == found.version:
         return Response(status=204)
-    return live(token)
+    return live(token)[0]
 
 
 @bp.post("/rooms/<token>/join")
@@ -96,7 +101,14 @@ def leave_room(token):
 def room_filters(token):
     found = rooms.find_joined(token, user_id())
     rooms.set_filters(found, user_id(), catalog.Filters.from_args(request.form), members.groups(user_id()))
-    return live(token)
+    return live(token)[0]
+
+
+@bp.post("/rooms/<token>/ready")
+@login_required
+def room_ready(token):
+    rooms.set_ready(rooms.find_joined(token, user_id()), user_id(), request.form.get("ready") == "1")
+    return live(token)[0]
 
 
 @bp.get("/rooms/<token>/saved")
@@ -112,29 +124,29 @@ def apply_saved_filter(token, saved_id):
     """以儲存的條件取代自己目前的選擇，並重新產生自己的表單。"""
     found, groups = rooms.find_joined(token, user_id()), members.groups(user_id())
     rooms.set_filters(found, user_id(), saved.find(user_id(), saved_id).filters, groups)
-    room = rooms.find_joined(token, user_id())
-    state = snapshot(room)[1]
-    form = room_views.filter_form(
-        room, state["me"], state["people"], state["tally"], groups, state["known"], oob=True
-    )
-    fresh = room.spins > request.values.get("spins", room.spins, type=int)
+    page, fresh = live(token, new_form=True)
     events = {} if fresh else {"close-modal": True}  # 有新的抽選時，彈窗要留著播放轉盤
-    return notify(f"{form}{room_views.live(**state, fresh=fresh)}", toast="條件已套用", **events)
+    return notify(page, toast="條件已套用", **events)
 
 
 @bp.post("/rooms/<token>/draw")
 @login_required
 def draw_room(token):
     found = rooms.find_joined(token, user_id(), host=True)
-    rooms.draw(found, catalog.all_restaurants(), rooms.members(found), exact="exact" in request.form)
-    return live(token)
+    people, exact = rooms.members(found), "exact" in request.form
+    # 房主的畫面最多晚 3 秒，所以由伺服器判斷要不要先詢問
+    waiting = [m for m in people if not m.ready]
+    if waiting and "anyway" not in request.form:
+        return live(token, ask=room_views.confirm_draw(found, waiting, exact))[0]
+    rooms.draw(found, catalog.all_restaurants(), people, exact)
+    return live(token)[0]
 
 
 @bp.delete("/rooms/<token>/members/<int:member_id>")
 @login_required
 def kick_member(token, member_id):
     rooms.kick(rooms.find_joined(token, user_id(), host=True), member_id)
-    return live(token)
+    return live(token)[0]
 
 
 @bp.get("/rooms/<token>/qr")
