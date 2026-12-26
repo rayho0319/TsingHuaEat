@@ -118,7 +118,7 @@ def account():
     content = (
         views.account_page(
             g.user, members.groups(user_id()), saved.all_for(user_id()),
-            friends.all_for(user_id()), friends.my_code(user_id()), filters,
+            friends.all_for(user_id()), filters,
         )
         if g.user
         else views.account_intro()
@@ -339,18 +339,24 @@ def delete_saved_filter(saved_id):
 # ---- 好友 ----
 
 
+@bp.get("/friends/new")
+@login_required
+def friend_form():
+    return str(views.friend_form(friends.my_code(user_id())))
+
+
 @bp.post("/friends")
 @login_required
 def add_friend_by_code():
     done = friends.add_by_code(user_id(), request.form.get("code", ""))
-    return notify(toast="已成為好友" if done else "已送出好友邀請", **CATALOG_CHANGED)
+    return notify(toast="已成為好友" if done else "已送出好友邀請", **CATALOG_CHANGED, **{"close-modal": True})
 
 
 @bp.post("/friends/code")
 @login_required
 def renew_friend_code():
     friends.renew_code(user_id())
-    return notify(toast="已換成新的好友代碼", **CATALOG_CHANGED)
+    return notify(views.friend_form(friends.my_code(user_id())), toast="已換成新的好友代碼")
 
 
 @bp.post("/friends/<int:friend_id>")

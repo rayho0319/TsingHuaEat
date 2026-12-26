@@ -344,6 +344,7 @@ TEXTS = {
     "登出": "Sign out",
     "好友": "Friends",
     "加好友": "Add friend",
+    "對方的好友代碼": "Their friend code",
     "還沒有好友。加了好友，創建房間時可以直接邀請。": "No friends yet. Add some and you can invite them straight to a room.",
     "想加你為好友": "Wants to be your friend",
     "等待對方接受": "Waiting for them to accept",

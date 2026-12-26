@@ -8,7 +8,7 @@ from tsinghua_eat import friends
 
 
 def code(client):
-    return re.search(r'data-copy="([A-Z]{3}-[A-Z]{3})"', client.get("/account").text)[1]
+    return re.search(r'data-copy="([A-Z]{3}-[A-Z]{3})"', client.get("/friends/new", headers=HTMX).text)[1]
 
 
 def add(client, text):
@@ -47,23 +47,31 @@ def test_friend_request_needs_acceptance(app, member):
 def test_mutual_requests_become_friends(app, member):
     other = sign_up(app, "other")
     add(member, code(other))
-    assert toast(add(other, code(member))) == "已成為好友"
+    response = add(other, code(member))
+    assert toast(response) == "已成為好友" and "close-modal" in response.headers["HX-Trigger"]
 
 
 def test_friend_errors(client, member):
     assert add(client, "BCD-FGH").status_code == 401
     assert client.post("/friends/code", headers=HTMX).status_code == 401
+    assert client.get("/friends/new", headers=HTMX).status_code == 401
     assert add(member, "AAA-AAA").status_code == 404  # 代碼不含母音，一定不存在
     for text in ("", "member1", "BCD-FG", "好友代碼六字", code(member)):
         assert add(member, text).status_code == 400
     assert member.post("/friends/99", headers=HTMX).status_code == 404
 
 
+def test_account_page_hides_the_code(member):
+    page = member.get("/account").text
+    assert "/friends/new" in page and "friendCode" not in page and code(member) not in page
+
+
 def test_friend_code_stays_until_renewed(app, member):
     other = sign_up(app, "other")
     old = code(member)
     assert code(member) == old != code(other)
-    assert member.post("/friends/code", headers=HTMX).status_code == 200
+    renewed = member.post("/friends/code", headers=HTMX)
+    assert renewed.status_code == 200 and code(member) in renewed.text  # 彈窗直接換成新代碼
     assert code(member) != old
     assert add(other, old).status_code == 404
     assert toast(add(other, code(member))) == "已送出好友邀請"
