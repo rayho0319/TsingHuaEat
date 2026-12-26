@@ -33,7 +33,7 @@ def joined(room, guest):
 
 
 def choose(client, room, **conditions):
-    data = {"budget": "300", "waiting": "3", "lightness": "1", "group": "", "exclude": "0"} | conditions
+    data = {"budget": "300", "waiting": "3", "lightness": ["0", "3"], "group": "", "exclude": "0"} | conditions
     response = client.post(room + "/filters", headers=HTMX, data=data)
     assert response.status_code == 200
     return response.text
@@ -74,7 +74,7 @@ def test_only_one_open_room_per_host(host, room):
 
 
 def test_choices_add_up(host, guest, joined):
-    choose(host, joined, budget="200", waiting="2", lightness="0", area=["水木", "小吃部"], open="1")
+    choose(host, joined, budget="200", waiting="2", lightness=["0", "1"], area=["水木", "小吃部"], open="1")
     page = choose(guest, joined, budget="120", waiting="0", area="水木", category="麵食")
     assert votes(page, "area") == [1, 2, 0, 0] and votes(page, "category") == [1, 0, 0, 0]
     assert votes(page, "open") == [1]
@@ -85,10 +85,10 @@ def test_waiting_adds_up_as_a_prefix(host, guest, joined, app):
     with app.app_context():
         with db.get() as c:
             c.execute("UPDATE restaurants SET waiting = '中', lightness = '輕'")
-    choose(host, joined, waiting="2", lightness="0")
+    choose(host, joined, waiting="2", lightness=["0", "2"])
     page = choose(guest, joined, waiting="0")
     assert votes(page, "waiting") == [2, 1, 1, 0]
-    assert votes(page, "lightness") == [1, 1, 0]
+    assert votes(page, "lightness") == [2, 2, 1]  # 不限的人每一格都算
 
 
 def test_everyones_exclusions_apply_and_candidates_get_votes(host, guest, joined):
@@ -152,9 +152,12 @@ def test_waiting_and_lightness_ignore_members_without_limits(app, host, guest, j
         c.execute("UPDATE restaurants SET waiting = '快', lightness = '輕' WHERE id = 1")
         c.execute("UPDATE restaurants SET waiting = '中', lightness = '重' WHERE id = 2")
     # 另一人沒有限制，不會讓這一項失去作用
-    assert counts(choose(host, joined, waiting="1", lightness="0")) == [1, 1]
-    page = choose(guest, joined, waiting="2", lightness="2")
+    assert counts(choose(host, joined, waiting="1", lightness=["0", "1"])) == [1, 1]
+    page = choose(guest, joined, waiting="2", lightness=["2", "3"])
     assert counts(page) == [2, 2] and merged(page) == "等待極快到中｜清淡程度輕或重"
+    exact = counts(choose(guest, joined, waiting="2", lightness=["1", "3"]))[0]
+    page = choose(host, joined, waiting="2", lightness=["0", "2"])
+    assert exact == 2 and merged(page) == "等待極快到中｜清淡程度輕到重"
 
 
 def test_candidate_groups_are_merged(host, guest, joined):

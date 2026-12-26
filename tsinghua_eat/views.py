@@ -20,6 +20,10 @@ CONTACT_EMAIL = "hushcoder0319@gmail.com"  # 公開的聯絡信箱
 MODAL = {"hx-target": "#modalBody", "hx-swap": "innerHTML"}
 SILENT = {"hx-swap": "none"}  # 只觸發事件或提示，不替換內容
 EXACT = {"hx-vals": '{"exact": "1"}'}  # 只抽完全符合條件的店
+# 清淡程度的每種範圍，以兩個端點表示
+LIGHTNESS_NAMES = {
+    (0, 1): "只要輕", (1, 2): "只要中", (2, 3): "只要重", (0, 2): "輕到中", (1, 3): "中到重", catalog.LIGHTNESS_ANY: "不限",
+}
 SUBMIT = {"hx-disabled-elt": "find button"}  # 送出期間停用按鈕，避免重複送出
 
 # 主選單圖示（24×24 線條）
@@ -337,6 +341,33 @@ def up_to(levels):
     return (t(levels[0]), *(t("{first}到{last}", first=t(levels[0]), last=t(level)) for level in levels[1:-1]), t("不限"))
 
 
+def lightness_range(value, numbers=None):
+    """以兩個端點選範圍的滑桿，由 app.js 讓端點不交錯並更新文字。numbers 是房間裡顯示在每一格上方的人數。"""
+    low, high = value
+    names = {f"{first},{last}": t(name) for (first, last), name in LIGHTNESS_NAMES.items()}
+    ends = ((low, t("清淡程度，最清淡")), (high, t("清淡程度，最重")))
+
+    def band(i, content):
+        return span(class_={"in": low <= i < high})[content]
+
+    return div(".range", data_labels=json.dumps(names, ensure_ascii=False), style=f"--low:{low};--high:{high}")[
+        div(".field-row")[
+            span[t("清淡程度"), numbers and small[t("能接受的範圍")]], strong[output[t(LIGHTNESS_NAMES[value])]]
+        ],
+        numbers and div(".bands")[(band(i, number) for i, number in enumerate(numbers))],
+        div(".range-track")[
+            (
+                input(
+                    type="range", name="lightness", value=str(end), min="0", max=str(len(catalog.LIGHTNESS)),
+                    autocomplete="off", aria_label=text, aria_valuetext=t(LIGHTNESS_NAMES[value]),
+                )
+                for end, text in ends
+            )
+        ],
+        div(".bands")[(band(i, t(level)) for i, level in enumerate(catalog.LIGHTNESS))],
+    ]
+
+
 def filter_fields(filters, groups, known, nearby=True):
     """首頁、餐廳列表與編輯條件共用的篩選欄位。"""
     return fragment[
@@ -358,9 +389,7 @@ def filter_fields(filters, groups, known, nearby=True):
             div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
             "waiting" in known and slider(t("等待時間"), "waiting", tuple(map(t, catalog.WAITING)), up_to(catalog.WAITING), filters.waiting),
             "lightness" in known
-            and slider(
-                t("清淡程度"), "lightness", *[tuple(map(t, catalog.LIGHTNESS_CHOICES))] * 2, filters.lightness
-            ),
+            and lightness_range(filters.lightness),
         ],
         div(".fields-chips")[
             chips(t("區域"), "area", catalog.AREAS, filters.areas),
@@ -824,7 +853,7 @@ def describe(filters, groups):
         t("預算 ${budget}", budget=filters.budget),
         filters.open_now and t("營業中"),
         filters.waits_limited and t("等待{value}", value=up_to(catalog.WAITING)[filters.waiting]),
-        filters.lightness_limited and t("清淡程度{value}", value=t(catalog.LIGHTNESS_CHOICES[filters.lightness])),
+        filters.lightness_limited and t("清淡程度{value}", value=t(LIGHTNESS_NAMES[filters.lightness])),
         *(listed(values) for values in (filters.areas, filters.categories, filters.types)),
         t("候選：{name}", name=names.get(filters.group) or t("全部餐廳")),
         t("排除：{name}", name=group_name(excluded) if excluded else t("無")),

@@ -1,7 +1,7 @@
 import random
 from collections import Counter
 from datetime import datetime
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -247,7 +247,7 @@ def test_draw_weights_follow_matched_preferences():
         shop(5, category="麵食"),  # 還沒有資料的欄位視為不符合
         shop(6, category="麵食", waiting="極快", lightness="輕", type="早餐", price_min=200, price_max=250),
     ]
-    filters = Filters(categories=("麵食",), types=("早餐",), waiting=1, lightness=0)
+    filters = Filters(categories=("麵食",), types=("早餐",), waiting=1, lightness=(0, 1))
     drawn = {r.id: w for r, w in catalog.draw_candidates(shops, filters)}
     assert drawn == {1: 27, 2: 3, 5: 1}  # 3、4 一項都不符合；6 超出預算
     assert ids(apply_filters(shops, filters)) == [1]
@@ -268,15 +268,24 @@ def test_wheel_respects_weights():
     assert abs(counts[1] - 9000) < 300 and abs(counts[2] - 3000) < 300 and abs(counts[3] - 1000) < 200
 
 
-def test_lightness_is_light_any_or_heavy():
+def test_lightness_is_a_range():
     shops = [shop(1, lightness="輕"), shop(2, lightness="中"), shop(3, lightness="重"), shop(4)]
-    assert ids(apply_filters(shops, Filters(lightness=0))) == [1]
-    assert ids(apply_filters(shops, Filters(lightness=1))) == ids(apply_filters(shops, Filters())) == [1, 2, 3, 4]
-    assert ids(apply_filters(shops, Filters(lightness=2))) == [3]
+    assert ids(apply_filters(shops, Filters())) == [1, 2, 3, 4]
+    for value, expected in {(0, 1): [1], (0, 2): [1, 2], (1, 2): [2], (1, 3): [2, 3], (2, 3): [3]}.items():
+        assert ids(apply_filters(shops, Filters(lightness=value))) == expected
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("lightness=0", (0, 1)), ("lightness=1", (0, 3)), ("lightness=2", (2, 3)),  # 舊版三選一的連結與已儲存的條件
+    ("lightness=1&lightness=3", (1, 3)), ("lightness=2&lightness=2", (0, 3)), ("lightness=2&lightness=1", (0, 3)),
+    ("lightness=0&lightness=9", (0, 3)), ("lightness=a&lightness=2", (0, 3)), ("lightness=0&lightness=1&lightness=2", (0, 3)),
+])
+def test_lightness_from_query(query, expected):
+    assert Filters.from_args(MultiDict(parse_qsl(query))).lightness == expected
 
 
 def test_level_filters_round_trip():
-    filters = Filters(types=("早餐", "飲料店"), waiting=0, lightness=2)
+    filters = Filters(types=("早餐", "飲料店"), waiting=0, lightness=(1, 3))
     assert Filters.from_args(MultiDict(filters.pairs())) == filters
     assert filters.active_count == 4
     unlimited = Filters.from_args(MultiDict({"waiting": "99", "lightness": "x"}))

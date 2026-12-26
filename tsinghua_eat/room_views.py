@@ -211,6 +211,14 @@ def confirm_draw(room, waiting, exact):
     ]
 
 
+def taste_text(levels):
+    """大家接受的清淡程度取聯集後的說明。"""
+    if len(levels) == len(catalog.LIGHTNESS):
+        return t("輕到重")  # 與不限不同：沒有資料的店不符合
+    name = views.LIGHTNESS_NAMES.get((min(levels), max(levels) + 1)) if levels != {0, 2} else None
+    return t(name) if name else t("或").join(t(catalog.LIGHTNESS[i]) for i in sorted(levels))
+
+
 def merged_note(tally, people):
     """用一行文字說明每項條件取聯集後的內容；沒有人限制的條件不列出。"""
 
@@ -218,14 +226,14 @@ def merged_note(tally, people):
         return views.listed(choice for choice, n in zip(choices, numbers) if n)
 
     waits = [m.filters.waiting for m in people if m.filters.waits_limited]
-    tastes = [m.filters.lightness for m in people if m.filters.lightness_limited]
+    tastes = {i for m in people if m.filters.lightness_limited for i in range(*m.filters.lightness)}
     pools = [m.candidates for m in people if m.candidates is not None]
     parts = [
         chosen(catalog.AREAS, tally.areas),
         chosen(catalog.CATEGORIES, tally.categories),
         chosen(catalog.TYPES, tally.types),
         waits and t("等待{value}", value=views.up_to(catalog.WAITING)[max(waits)]),
-        tastes and t("清淡程度{value}", value=t("或").join(t(catalog.LIGHTNESS_CHOICES[i]) for i in sorted(set(tastes)))),
+        tastes and t("清淡程度{value}", value=taste_text(tastes)),
         pools and t("候選群組共 {n} 家", n=len(frozenset().union(*pools))),
     ]
     text = t("｜").join(filter(None, parts))
@@ -347,7 +355,7 @@ def _fields(room, tally, people, mine, groups, known):
         "waiting" in known
         and stops(t("等待時間"), t("最久可以等到"), "waiting", catalog.WAITING, mine.waiting, tally.waiting, ".prefix"),
         "lightness" in known
-        and stops(t("清淡程度"), t("選一個"), "lightness", catalog.LIGHTNESS_CHOICES, mine.lightness, tally.lightness),
+        and views.lightness_range(mine.lightness, [votes(f"lightness-{i}", n) for i, n in enumerate(tally.lightness)]),
         vote_chips(t("區域"), "area", catalog.AREAS, mine.areas, tally.areas),
         vote_chips(t("種類"), "category", catalog.CATEGORIES, mine.categories, tally.categories),
         "type" in known and vote_chips(t("餐廳類型"), "type", catalog.TYPES, mine.types, tally.types),

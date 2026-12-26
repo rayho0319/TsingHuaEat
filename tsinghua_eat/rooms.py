@@ -255,7 +255,7 @@ class Tally:
     categories: tuple
     types: tuple
     waiting: tuple  # 前綴加值：願意等到「中」的人，也接受「極快」與「快」
-    lightness: tuple
+    lightness: tuple  # 範圍內的每一格都算
     excluded: int  # 所有人排除的餐廳數
 
 
@@ -272,7 +272,7 @@ def tally(people):
         categories=count(catalog.CATEGORIES, "categories"),
         types=count(catalog.TYPES, "types"),
         waiting=tuple(sum(m.filters.waiting >= i for m in people) for i in range(len(catalog.WAITING))),
-        lightness=tuple(sum(m.filters.lightness == i for m in people) for i in range(len(catalog.LIGHTNESS_CHOICES))),
+        lightness=tuple(sum(i in range(*m.filters.lightness) for m in people) for i in range(len(catalog.LIGHTNESS))),
         excluded=len(_excluded(people)),
     )
 
