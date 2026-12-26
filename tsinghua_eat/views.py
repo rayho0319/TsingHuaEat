@@ -940,7 +940,7 @@ def saved_card(s, groups):
 # ---- 帳號頁 ----
 
 
-def account_page(user, groups, saved_filters, friends, friend_code, filters):
+def account_page(user, groups, saved_filters, friends, filters):
     return div(".wrap.account-page")[
         div(".page-head")[
             div[h1[t("帳號")], p[t("暱稱："), b(translate="no")[user["username"]]]],
@@ -977,8 +977,10 @@ def account_page(user, groups, saved_filters, friends, friend_code, filters):
                 ],
             ],
             section[
-                div(".page-head")[h2[t("好友")]],
-                friend_codes(friend_code),
+                div(".page-head")[
+                    h2[t("好友")],
+                    button(".primary", MODAL, type="button", hx_get=url_for("main.friend_form"))[t("加好友")],
+                ],
                 div(".groups")[
                     # 等你回覆的邀請排在最前面
                     [friend_card(f) for f in sorted(friends, key=lambda f: not f.incoming)]
@@ -1004,21 +1006,22 @@ def friend_card(f):
     ]
 
 
-def friend_codes(code):
-    """自己的好友代碼，以及輸入對方代碼的欄位。"""
+def friend_form(code):
+    """加好友的彈窗：自己的好友代碼，以及輸入對方代碼的欄位。"""
     shown = f"{code[:3]}-{code[3:]}"
     return div(".friend-codes")[
+        h2[t("加好友")],
         h3[t("你的好友代碼")],
         div(".code-row")[
             strong(".code", translate="no")[shown],
             button(".secondary", type="button", data_copy=shown)[t("複製")],
             button(
-                ".secondary", type="button", hx_post=url_for("main.renew_friend_code"),
-                hx_confirm=t("要換一組新代碼嗎？舊的代碼會立即失效，現有的好友不受影響。"), **SILENT,
+                ".secondary", MODAL, type="button", hx_post=url_for("main.renew_friend_code"),
+                hx_confirm=t("要換一組新代碼嗎？舊的代碼會立即失效，現有的好友不受影響。"),
             )[t("換新代碼")],
         ],
         form(SILENT | SUBMIT, hx_post=url_for("main.add_friend_by_code"))[
-            label(for_="friendCode")[t("加好友")],
+            label(for_="friendCode")[t("對方的好友代碼")],
             div(".code-row")[
                 input(
                     "#friendCode.code", type="text", name="code", required=True, placeholder="XXX-XXX",

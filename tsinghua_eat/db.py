@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users(
     google_id TEXT,
     username TEXT UNIQUE NOT NULL,
     password TEXT NOT NULL DEFAULT '',  -- 舊版的密碼登入，已不使用
-    friend_code TEXT  -- 加好友用的代碼，第一次開啟帳號頁時產生
+    friend_code TEXT  -- 加好友用的代碼，第一次按「加好友」時產生
 );
 CREATE TABLE IF NOT EXISTS restaurants(
     id INTEGER PRIMARY KEY,
