@@ -1,4 +1,5 @@
 """人氣餐廳的計分，以及防止洗評論的規則。"""
+import re
 from datetime import datetime
 
 import pytest
@@ -116,3 +117,14 @@ def test_update_button_waits_for_a_change(member):
     assert "data-needs-change" not in member.get("/restaurants/1").text
     page = review(member, 5).text
     assert "data-needs-change" in page and 'class="primary full" disabled' in page
+
+
+def test_star_picker_starts_empty_and_shows_the_saved_rating(member):
+    def picked(page):
+        return re.findall(r'name="rating" value="(\d)" checked', page)
+
+    page = member.get("/restaurants/1").text
+    assert page.count('name="rating"') == 5 and picked(page) == []
+    assert picked(review(member, 4).text) == ["4"]
+    # 沒有選星等就送出時，伺服器也會擋下
+    assert member.post("/restaurants/2/reviews", headers=HTMX, data={"comment": "好吃"}).status_code == 400

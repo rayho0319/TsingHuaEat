@@ -747,13 +747,27 @@ def review(v, sort, page_number):
     ]
 
 
+def star_picker(rating):
+    """五顆星，點第幾顆就是幾分。還沒評過時不預選，必須自己選。"""
+    return fieldset(".star-picker")[
+        legend(".field")[t("星等")],
+        (
+            label(".star")[
+                input(
+                    type="radio", name="rating", value=str(n), checked=n == rating, required=True,
+                    autocomplete="off", aria_label=t("{n} 顆星", n=n),
+                )
+            ]
+            for n in range(1, 6)
+        ),
+    ]
+
+
 def review_form(r, own):
-    rating = str(own["rating"] if own else 5)
     # 更新時，內容有改變才能送出（app.js 控制按鈕，伺服器也會檢查）
     return form(MODAL | SUBMIT, hx_post=url_for("main.save_review", restaurant_id=r.id), data_needs_change=bool(own))[
         h3[t("我的評價") if own else t("留下評價")],
-        label(".field", for_="rating")[t("星等 "), output("#ratingLabel")[rating], " / 5"],
-        input("#rating", type="range", name="rating", min="1", max="5", value=rating, data_output="ratingLabel"),
+        star_picker(own["rating"] if own else None),
         label(".field", for_="comment")[t("評論（選填）")],
         textarea("#comment", name="comment", rows="3", maxlength="500", placeholder=t("例如：牛肉麵湯頭很濃，中午要排隊…"))[
             own["comment"] if own else ""
