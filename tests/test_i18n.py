@@ -63,7 +63,7 @@ def test_language_does_not_leak_to_other_visitors(app, client):
     assert ">清華吃</a>" in app.test_client().get("/").text
 
 
-@pytest.mark.parametrize("path", ["/", "/restaurants?page_size=999", "/rooms", "/account", "/privacy"])
+@pytest.mark.parametrize("path", ["/", "/restaurants?page_size=999", "/rooms", "/account", "/privacy", "/guide"])
 def test_english_pages_have_no_chinese(client, member, path):
     for visitor in (client, member):
         switch(visitor)

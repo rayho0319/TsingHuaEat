@@ -22,8 +22,16 @@ def picks(app):
 
 
 def test_pages_render(client):
-    for path in ("/", "/restaurants", "/rooms", "/account", "/restaurants/1", "/privacy"):
+    for path in ("/", "/restaurants", "/rooms", "/account", "/restaurants/1", "/privacy", "/guide"):
         assert client.get(path).status_code == 200, path
+
+
+def test_guide_is_linked_and_examples_are_inert(client):
+    assert client.get("/").text.count('href="/guide"') == 2 and 'href="/guide"' in client.get("/rooms").text
+    page = client.get("/guide").text
+    assert page.count('<figure class="demo"') == page.count('<figure class="demo" inert aria-hidden="true"') > 8
+    for target in re.findall(r'href="#(guide-\w+)"', page):
+        assert f'id="{target}"' in page
 
 
 def test_privacy_policy_is_linked_and_has_contact(client):

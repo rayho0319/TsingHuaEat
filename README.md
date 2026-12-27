@@ -79,6 +79,7 @@ uv run pywrangler d1 execute tsinghua-eat --remote --file=build/hours.sql
 | `tsinghua_eat/saved.py` | 儲存的篩選條件 |
 | `tsinghua_eat/friends.py` | 好友 |
 | `tsinghua_eat/rooms.py`、`room_views.py`、`room_routes.py` | 一起選的房間：疊加條件與同步、畫面、路由 |
+| `tsinghua_eat/guide.py` | 使用教學頁 |
 | `tsinghua_eat/google.py` | Google 登入 |
 | `tsinghua_eat/db.py` | 資料庫連線與資料表 |
 | `tsinghua_eat/d1.py` | Cloudflare D1 資料庫連線 |

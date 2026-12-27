@@ -95,7 +95,7 @@ def page(tab, filters, user, content, message=None):
                 ]
             ],
             main("#main")[content],
-            footer[t("清華吃 Tsing Hua Eat，清大學生課程專案 "), a(".link", href=url_for("main.privacy"))[t("隱私權政策")]],
+            footer[t("清華吃 Tsing Hua Eat，清大學生課程專案 "), a(".link", href=url_for("main.guide"))[t("使用教學")], a(".link", href=url_for("main.privacy"))[t("隱私權政策")]],
             dialog("#modal", aria_label=t("詳細內容"))[
                 form(method="dialog")[button(".close", aria_label=t("關閉"))["✕"]],
                 div("#modalBody"),
@@ -209,7 +209,7 @@ def home_page(filters, groups, known, matches, top):
             div(".wrap.picker-grid")[
                 div(".pitch")[
                     h1[t("欸，"), span[t("等一下要吃什麼？")]],
-                    p[t("設好條件，"), span[t("讓轉盤替你決定。")]],
+                    p[t("設好條件，"), span[t("讓轉盤替你決定。")], a(".guide-link", href=url_for("main.guide"))[t("第一次來？看使用教學")]],
                     pick_actions(filters, matches),
                 ],
                 form(
@@ -368,6 +368,18 @@ def lightness_range(value, numbers=None):
     ]
 
 
+@cached
+def budget_slider(value):
+    return fragment[
+        div(".field-row")[label(for_="budget")[t("預算上限")], strong["$", output("#budgetLabel")[str(value)]]],
+        input(
+            "#budget", type="range", name="budget", value=str(value), data_output="budgetLabel",
+            min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
+        ),
+        div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
+    ]
+
+
 def filter_fields(filters, groups, known, nearby=True):
     """首頁、餐廳列表與編輯條件共用的篩選欄位。"""
     return fragment[
@@ -379,14 +391,7 @@ def filter_fields(filters, groups, known, nearby=True):
             nearby and label(".switch.nearby")[
                 input("#nearby", type="checkbox", autocomplete="off"), t("離我越近，越容易抽中")
             ],
-            div(".field-row")[
-                label(for_="budget")[t("預算上限")], strong["$", output("#budgetLabel")[str(filters.budget)]]
-            ],
-            input(
-                "#budget", type="range", name="budget", value=str(filters.budget), data_output="budgetLabel",
-                min=str(catalog.BUDGET_MIN), max=str(catalog.BUDGET_MAX), step=str(catalog.BUDGET_STEP),
-            ),
-            div(".range-label")[span[f"${catalog.BUDGET_MIN}"], span[f"${catalog.BUDGET_MAX}"]],
+            budget_slider(filters.budget),
             "waiting" in known and slider(t("等待時間"), "waiting", tuple(map(t, catalog.WAITING)), up_to(catalog.WAITING), filters.waiting),
             "lightness" in known
             and lightness_range(filters.lightness),
