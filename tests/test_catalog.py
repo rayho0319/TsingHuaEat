@@ -33,7 +33,7 @@ def test_csv_is_loaded(app):
         shops = catalog.all_restaurants()
     assert len(shops) == 45
     assert sum(r.has_price for r in shops) == 41
-    assert {r.category for r in shops} <= set(catalog.CATEGORIES)
+    assert {c for r in shops for c in r.categories} == set(catalog.CATEGORIES) and all(r.categories for r in shops)
 
 
 @pytest.mark.parametrize("app", ["sqlite"], indirect=True)  # D1 改用部署時的 SQL
@@ -77,6 +77,24 @@ def test_old_database_is_upgraded(tmp_path):
 def test_budget_uses_lowest_price_and_keeps_unpriced():
     shops = [shop(1, price_min=100), shop(2, price_min=101), shop(3, price_min=None, price_max=None)]
     assert ids(apply_filters(shops, Filters(budget=100))) == [1, 3]
+
+
+def test_shop_can_have_several_categories():
+    shops = [shop(1, category="麵食、飯類"), shop(2, category="麵食"), shop(3, category="輕食")]
+    assert ids(apply_filters(shops, Filters(categories=("飯類",)))) == [1]
+    assert ids(apply_filters(shops, Filters(categories=("麵食",)))) == [1, 2]
+    assert shops[0].icon == "🍜" and views.place(shops[0]) == "小吃部，麵食、飯類"
+
+
+def test_drawing_again_skips_the_last_winner():
+    shops = [shop(i) for i in range(1, 4)]
+    for _ in range(30):
+        result = wheel.spin(equal(shops), skip=2)
+        assert result.winner.id != 2 and len(result.slices) == 2 and result.skipped
+    assert not wheel.spin(equal(shops), skip=9).skipped
+    # 只剩一家可抽
+    assert wheel.spin(equal(shops[:2]), skip=2) == wheel.Spin(shops[0], [], skipped=True)
+    assert wheel.spin(equal(shops[:1]), skip=1) == wheel.Spin(shops[0], [])
 
 
 def test_area_and_category_are_combined_with_and():

@@ -77,7 +77,7 @@ def draw():
         ),
         step(
             t("看抽選結果"),
-            t("轉盤停下後會顯示抽中的店，可以看詳情，或用同樣的條件再抽一次。"),
+            t("轉盤停下後會顯示抽中的店，可以看詳情，或用同樣的條件再抽一次。再抽時會跳過剛抽到的店。"),
             views.ticket(SHOP),
             div(".actions")[
                 button(".primary", type="button")[t("看餐廳詳情")], button(".secondary", type="button")[t("再抽一次")]
@@ -137,7 +137,7 @@ def account():
             div(".groups")[(
                 div(".group")[
                     div[h3[views.group_name(g)], p[t("{n} 家，{kind}", n=len(g.items), kind=views.kind_label(g))]],
-                    button(".secondary", type="button")[t("選餐廳")],
+                    button(".secondary", type="button")[t("編輯")],
                 ]
                 for g in GROUPS
             )],

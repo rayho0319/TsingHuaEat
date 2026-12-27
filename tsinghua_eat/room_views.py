@@ -157,7 +157,7 @@ def leave_button(room, me):
     host = room.host_id == me
     return button(
         ".secondary", ACTION, type="button", hx_delete=url_for("main.leave_room", token=room.token),
-        hx_confirm=t("要關閉房間嗎？所有人都會離開，連結也會失效。") if host else t("要離開房間嗎？你選的條件會一起移除。"),
+        hx_confirm=t("要關閉房間嗎？\n所有人都會離開，連結也會失效。") if host else t("要離開房間嗎？\n你選的條件會一起移除。"),
     )[t("關閉房間") if host else t("離開房間")]
 
 
@@ -189,23 +189,23 @@ def draw_panel(room, me, people, tally, options, last, oob=False, fresh=False):
     ]
 
 
-def draw_button(room, text, selector, exact=False, anyway=False):
-    """anyway 代表房主已經知道有人還沒確定，仍然要抽。"""
-    values = {name: "1" for name, on in (("exact", exact), ("anyway", anyway)) if on}
+def draw_button(room, text, selector, exact=False, anyway=False, again=False):
+    """anyway 代表房主已經知道有人還沒確定，仍然要抽；again 代表跳過上次抽到的店。"""
+    values = {name: "1" for name, on in (("exact", exact), ("anyway", anyway), ("again", again)) if on}
     return button(
         selector, ACTION | ({"hx-vals": json.dumps(values)} if values else {}), type="button",
         hx_post=url_for("main.draw_room", token=room.token), hx_disabled_elt="this",
     )[text]
 
 
-def confirm_draw(room, waiting, exact):
+def confirm_draw(room, waiting, exact, again=False):
     """還有人沒確定時，抽選前先詢問房主。"""
     return div(".confirm-draw")[
         h2[t("還有 {n} 人沒確定條件", n=len(waiting))],
         ul[(li[b(translate="no")[m.username], m.id == room.host_id and t("（你）")] for m in waiting)],
         p[t("現在抽的話，會用他們目前選的條件。確定要抽嗎？")],
         div(".actions")[
-            draw_button(room, t("仍要抽"), ".primary", exact, anyway=True),
+            draw_button(room, t("仍要抽"), ".primary", exact, anyway=True, again=again),
             form(method="dialog")[button(".secondary")[t("再等一下")]],
         ],
     ]
@@ -264,7 +264,7 @@ def member_list(room, me, people, contacts, oob=False):
                     and button(
                         ".link", ACTION, type="button",
                         hx_delete=url_for("main.kick_member", token=room.token, member_id=m.id),
-                        hx_confirm=t("要把「{name}」移出房間嗎？對方不能再用這個連結加入。", name=m.username),
+                        hx_confirm=t("要把「{name}」移出房間嗎？\n對方不能再用這個連結加入。", name=m.username),
                         aria_label=t("移出 {name}", name=m.username),
                     )[t("移出")],
                 ]
@@ -399,8 +399,8 @@ def wheel(room, me, last):
         last.asked > 0 and p(".match-note")[t("大家提出 {asked} 項條件，這家符合其中 {votes} 項", asked=last.asked, votes=last.votes)],
         div(".actions")[
             views.details_button(last.spin.winner, t("看餐廳詳情"), ".primary"),
-            # 再抽一次時維持相同範圍
-            room.host_id == me and draw_button(room, t("再抽一次"), ".secondary", last.exact),
+            # 再抽一次時維持相同範圍，並跳過上次抽到的店
+            room.host_id == me and draw_button(room, t("再抽一次"), ".secondary", last.exact, again=True),
         ],
     )
 
