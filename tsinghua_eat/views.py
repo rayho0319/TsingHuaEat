@@ -100,6 +100,14 @@ def page(tab, filters, user, content, message=None):
                 form(method="dialog")[button(".close", aria_label=t("關閉"))["✕"]],
                 div("#modalBody"),
             ],
+            # 有 hx-confirm 的按鈕改用這個視窗詢問，文字由 app.js 填入
+            dialog("#confirm", aria_labelledby="confirmTitle")[
+                h2("#confirmTitle"),
+                p("#confirmText"),
+                form(".actions", method="dialog")[
+                    button("#confirmYes.primary", value="yes"), button(".secondary", value="", autofocus=True)[t("取消")]
+                ],
+            ],
             div("#toast", role="status", data_message=message),
         ],
     ]
@@ -186,7 +194,7 @@ def original_name(r):
 
 
 def place(r):
-    return t("{area}，{category}", area=t(r.area_group), category=t(r.category))
+    return t("{area}，{category}", area=t(r.area_group), category=listed(r.categories))
 
 
 def shop_icon(r):
@@ -583,11 +591,13 @@ def pagination(filters, result):
 
 
 def spin_result(spin, filters, position=None, exact=False):
+    # 再抽一次時維持相同範圍，並跳過剛抽到的店
+    again = {"last": spin.winner.id} | ({"exact": "1"} if exact else {})
     actions = div(".actions")[
         details_button(spin.winner, t("看餐廳詳情"), ".primary"),
         button(
-            ".secondary", MODAL | (EXACT if exact else {}), type="button",
-            hx_post=url_for("main.pick") + filters.query(),
+            ".secondary", MODAL, type="button",
+            hx_post=url_for("main.pick") + filters.query(), hx_vals=json.dumps(again),
         )[t("再抽一次")],
     ]
     return spin_view(spin, match_note(spin.winner, filters, position), actions)
@@ -596,7 +606,11 @@ def spin_result(spin, filters, position=None, exact=False):
 def spin_view(spin, note, actions):
     if not spin.slices:
         return div(".spin")[
-            ticket(spin.winner), note, p(".muted")[t("符合條件的只有這家店，不用轉了。")], actions,
+            ticket(spin.winner), note,
+            p(".muted")[
+                t("除了上次抽到的，符合條件的只剩這家店。") if spin.skipped else t("符合條件的只有這家店，不用轉了。")
+            ],
+            actions,
         ]
     return div(".spin")[
         div(".stage")[
@@ -793,7 +807,7 @@ def kind_label(group):
 def group_card(g, groups, saved_filters):
     return div(".group")[
         div[h3[group_name(g)], p[t("{n} 家，{kind}", n=len(g.items), kind=kind_label(g))]],
-        button(".secondary", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id))[t("選餐廳")],
+        button(".secondary", MODAL, type="button", hx_get=url_for("main.manage_group", group_id=g.id), aria_label=t("編輯{name}", name=group_name(g)))[t("編輯")],
         button(
             ".link", MODAL, type="button", hx_get=url_for("main.rename_form", group_id=g.id),
             aria_label=t("改名：{name}", name=group_name(g)),
@@ -809,12 +823,12 @@ def delete_warning(group, groups, saved_filters):
     """刪除前說明有幾組儲存條件會受影響，以及會變成什麼。"""
     used = sum(s.uses(group) for s in saved_filters)
     if not used:
-        return t("要刪除「{name}」嗎？刪除後無法復原。", name=group_name(group))
+        return t("要刪除「{name}」嗎？\n刪除後無法復原。", name=group_name(group))
     default = t("全部餐廳")
     if group.is_exclude:
         default = next((group_name(g) for g in groups if g.is_exclude and g != group), t("無"))
     return (
-        t("要刪除「{name}」嗎？\n\n有 {n} 組儲存條件使用這個群組，刪除後它們的{kind}會變回預設（{default}）。\n\n刪除後無法復原。", name=group_name(group), n=used, kind=kind_label(group), default=default)
+        t("要刪除「{name}」嗎？\n有 {n} 組儲存條件使用這個群組，刪除後它們的{kind}會變回預設（{default}）。\n刪除後無法復原。", name=group_name(group), n=used, kind=kind_label(group), default=default)
     )
 
 
@@ -951,7 +965,7 @@ def saved_card(s, groups):
         )[t("編輯")],
         button(
             ".link", type="button", hx_delete=url_for("main.delete_saved_filter", saved_id=s.id),
-            hx_confirm=t("要刪除「{name}」嗎？刪除後無法復原。", name=s.name), aria_label=t("刪除{name}", name=s.name), **SILENT,
+            hx_confirm=t("要刪除「{name}」嗎？\n刪除後無法復原。", name=s.name), aria_label=t("刪除{name}", name=s.name), **SILENT,
         )[t("刪除")],
     ]
 
@@ -1036,7 +1050,7 @@ def friend_form(code):
             button(".secondary", type="button", data_copy=shown)[t("複製")],
             button(
                 ".secondary", MODAL, type="button", hx_post=url_for("main.renew_friend_code"),
-                hx_confirm=t("要換一組新代碼嗎？舊的代碼會立即失效，現有的好友不受影響。"),
+                hx_confirm=t("要換一組新代碼嗎？\n舊的代碼會立即失效，現有的好友不受影響。"),
             )[t("換新代碼")],
         ],
         form(SILENT | SUBMIT, hx_post=url_for("main.add_friend_by_code"))[

@@ -320,11 +320,15 @@ def candidates(restaurants, people, moment=None):
 # ---- 抽選 ----
 
 
-def draw(room, restaurants, people, exact=False):
-    """抽一家並存下轉盤，讓所有成員看到同樣的結果。exact 為真時只抽完全符合的店。"""
+def draw(room, restaurants, people, exact=False, again=False):
+    """抽一家並存下轉盤，讓所有成員看到同樣的結果。
+
+    exact 為真時只抽完全符合的店；again 代表再抽一次，會跳過上次抽到的店。
+    """
+    last = json.loads(room.result)["winner"] if again and room.result else None
     found = candidates(restaurants, people)
     options = found.exact if exact else found.drawable
-    spin = wheel.spin([(r, weights.room_weight(votes, len(people))) for r, votes in options])
+    spin = wheel.spin([(r, weights.room_weight(votes, len(people))) for r, votes in options], skip=last)
     if spin is None:
         raise UserError("沒有符合大家條件的餐廳，請放寬預算或排除群組", 404)
     result = {
@@ -334,6 +338,7 @@ def draw(room, restaurants, people, exact=False):
         "votes": next(votes for r, votes in options if r is spin.winner),
         "asked": found.asked,
         "exact": exact,
+        "skipped": spin.skipped,
     }
     wheel.record_pick(spin.winner.id)
     with db.get() as c:
@@ -357,5 +362,5 @@ def last_spin(room, restaurants):
         return None
     result, by_id = json.loads(room.result), {r.id: r for r in restaurants}
     slices = [wheel.Slice(by_id[i], start, angle) for i, start, angle in result["slices"]]
-    spin = wheel.Spin(by_id[result["winner"]], slices, result["rotation"])
+    spin = wheel.Spin(by_id[result["winner"]], slices, result["rotation"], result.get("skipped", False))
     return LastSpin(spin, result["votes"], result["asked"], result.get("exact", False))

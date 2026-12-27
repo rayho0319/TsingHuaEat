@@ -25,6 +25,7 @@ class Spin:
     winner: object
     slices: list  # 每家候選餐廳一格；只有一家時為空，不顯示轉盤
     rotation: float = 0
+    skipped: bool = False  # 是否跳過了上次抽到的店
 
 
 # 使用系統亂數：Workers 會保存啟動時的狀態，一般亂數可能每次都從同一個起點開始
@@ -41,13 +42,20 @@ def slice_sizes(weights):
     return [weight**power for weight in weights]
 
 
-def spin(weighted, rng=RANDOM):
-    """從 [(餐廳, 權重), ...] 依權重選出一家；沒有候選餐廳時回傳 None。"""
+def spin(weighted, rng=RANDOM, skip=None):
+    """從 [(餐廳, 權重), ...] 依權重選出一家；沒有候選餐廳時回傳 None。
+
+    skip 是上次抽到的餐廳 ID，再抽一次時跳過；只剩那一家時仍會抽到它。
+    """
     if not weighted:
         return None
+    others = [(r, w) for r, w in weighted if r.id != skip]
+    skipped = 0 < len(others) < len(weighted)
+    if skipped:
+        weighted = others
     winner = rng.choices([r for r, _ in weighted], [w for _, w in weighted])[0]
     if len(weighted) == 1:
-        return Spin(winner, [])
+        return Spin(winner, [], skipped=skipped)
 
     shuffled = rng.sample(weighted, len(weighted))
     sizes = slice_sizes([w for _, w in shuffled])
@@ -60,7 +68,7 @@ def spin(weighted, rng=RANDOM):
     target = next(s for s in slices if s.restaurant is winner)
     # 指針停在該格內的隨機位置，避開兩側邊線
     stop = target.start + target.angle * rng.uniform(0.15, 0.85)
-    return Spin(winner, slices, round(360 * FULL_TURNS - stop, 2))
+    return Spin(winner, slices, round(360 * FULL_TURNS - stop, 2), skipped)
 
 
 def record_pick(restaurant_id):

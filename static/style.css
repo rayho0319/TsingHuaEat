@@ -356,7 +356,11 @@ dialog::backdrop { background: #2b1214b8; }
 #modal > form[method=dialog] { display: contents; }
 #modal .close { position: sticky; top: 10px; float: right; z-index: 10; display: grid; place-items: center; width: 44px; height: 44px; margin: 10px 10px 0 8px; border: 0; background: var(--tint); color: var(--red-dark); font-size: 17px; }
 #modal:has(.spin) .close { margin-bottom: -54px; } /* 不佔寬度，讓轉盤置中 */
-#modalBody { padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
+#modalBody, #confirm[open] { padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
+#confirm > .actions { margin-top: 20px; }
+#confirmText { margin-top: 12px; white-space: pre-line; overflow-wrap: anywhere; }
+#confirmText:empty { display: none; }
+#confirmTitle { overflow-wrap: anywhere; }
 #modalBody > h3, #modalBody form > h3 { margin-top: 26px; }
 #modalBody .full { margin-top: 16px; }
 .details-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
@@ -423,7 +427,7 @@ footer { padding: 20px 16px; border-top: 1px solid var(--line); text-align: cent
     .results-head strong { flex: 1; }
     .results-head select { width: auto; }
     dialog { width: min(92vw, 520px); max-height: 88dvh; margin: auto; }
-    #modalBody { padding: 28px; }
+    #modalBody, #confirm[open] { padding: 28px; }
 }
 
 /* ---- 900px 以上：頂部導覽，列表左側固定條件 ---- */

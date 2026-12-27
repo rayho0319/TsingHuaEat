@@ -133,12 +133,13 @@ def apply_saved_filter(token, saved_id):
 @login_required
 def draw_room(token):
     found = rooms.find_joined(token, user_id(), host=True)
-    people, exact = rooms.members(found), "exact" in request.form
+    people = rooms.members(found)
+    exact, again = "exact" in request.form, "again" in request.form
     # 房主的畫面最多晚 3 秒，所以由伺服器判斷要不要先詢問
     waiting = [m for m in people if not m.ready]
     if waiting and "anyway" not in request.form:
-        return live(token, ask=room_views.confirm_draw(found, waiting, exact))[0]
-    rooms.draw(found, catalog.all_restaurants(), people, exact)
+        return live(token, ask=room_views.confirm_draw(found, waiting, exact, again))[0]
+    rooms.draw(found, catalog.all_restaurants(), people, exact, again)
     return live(token)[0]
 
 

@@ -289,8 +289,10 @@ def test_pick_only_exact_matches(client):
     for _ in range(5):
         result = client.post("/pick" + query, headers=HTMX, data={"exact": "1"}).text
         assert result.count("--angle") == 4 and "符合 2 項條件中的 2 項" in result
-        assert "hx-vals" in result  # 再抽一次時維持相同範圍
-    assert "hx-vals" not in client.post("/pick" + query, headers=HTMX).text
+        again = json.loads(unescape(re.search(r'hx-vals="([^"]+)"', result)[1]))
+        assert again["exact"] == "1"  # 再抽一次時維持相同範圍，並跳過剛抽到的店
+        assert client.post("/pick" + query, headers=HTMX, data=again).text.count("--angle") == 3
+    assert "exact" not in client.post("/pick" + query, headers=HTMX).text
 
 
 def test_new_conditions_appear_once_data_exists(client, app):

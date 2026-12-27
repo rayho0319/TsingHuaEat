@@ -178,9 +178,20 @@ def test_draw_only_exact_matches(host, guest, joined):
         page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1", "anyway": "1"}).text
         assert page.count("--angle") == exact and "這家符合其中 2 項" in page
         spinning = page[page.index('class="actions"'):]
-        assert "再抽一次" in spinning and "hx-vals" in spinning
+        assert "再抽一次" in spinning and "exact" in spinning and "again" in spinning
     page = host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "anyway": "1"}).text
-    assert page.count("--angle") > exact and "hx-vals" not in page[page.index('class="actions"'):]
+    assert page.count("--angle") > exact and "exact" not in page[page.index('class="actions"'):]
+
+
+def test_drawing_again_skips_the_last_winner(app, host, guest, joined):
+    choose(host, joined, area="水木", category="麵食")
+    exact = counts(choose(guest, joined))[0]
+    host.post(joined + "/draw", headers=HTMX, data={"spins": "0", "exact": "1", "anyway": "1"})
+    data = {"spins": "0", "exact": "1", "again": "1"}
+    asked = host.post(joined + "/draw", headers=HTMX, data=data).text
+    assert "仍要抽" in asked and "again" in asked[asked.index("confirm-draw"):]
+    page = host.post(joined + "/draw", headers=HTMX, data=data | {"anyway": "1"}).text
+    assert page.count("--angle") == exact - 1
 
 
 def test_draw_says_it_relaxes(host, room):

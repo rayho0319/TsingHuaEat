@@ -38,6 +38,22 @@ function openModal(e) {
 document.addEventListener('htmx:afterSwap', openModal);
 document.addEventListener('htmx:oobAfterSwap', openModal); // 房間的轉盤由同步片段帶入
 
+// 刪除、關閉房間等操作先用網站的視窗詢問：第一行是標題，其餘是說明
+const confirmation = document.getElementById('confirm');
+document.addEventListener('htmx:confirm', e => {
+    // 詢問時暫停房間同步，避免按鈕被換掉
+    if (confirmation.open && e.detail.path.endsWith('/live')) return e.preventDefault();
+    if (!e.detail.question) return;
+    e.preventDefault();
+    const [title, ...text] = e.detail.question.split('\n');
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmText').textContent = text.join('\n');
+    document.getElementById('confirmYes').textContent = e.detail.elt.textContent;
+    confirmation.returnValue = ''; // 按 Esc 或點外側都算取消
+    confirmation.onclose = () => { if (confirmation.returnValue) e.detail.issueRequest(true); };
+    confirmation.showModal();
+});
+
 // 分享房間連結：支援的裝置開啟系統分享選單，其他用複製
 for (const button of document.querySelectorAll('[data-share]')) button.hidden = !navigator.share;
 document.addEventListener('click', async e => {
@@ -177,7 +193,7 @@ document.addEventListener('click', e => {
     if (e.target.closest('[data-clear]')) sessionStorage.removeItem('nearby');
     if (e.target.closest('[data-skip-spin]')) e.target.closest('.spin').classList.add('done');
     // 點擊彈窗外側即可關閉
-    if (e.target === modal) modal.close();
+    if (e.target === modal || e.target === confirmation) e.target.close();
     // 手機版展開或收合篩選面板
     const toggle = e.target.closest('.filter-toggle');
     if (toggle) {

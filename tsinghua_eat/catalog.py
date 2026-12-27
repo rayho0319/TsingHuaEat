@@ -69,6 +69,11 @@ class Restaurant:
     zhuyin: str | None = None  # 見 search.py
 
     @cached_property
+    def categories(self):
+        """一家店可以有多個種類，例如「麵食、飯類」；第一個用來決定圖示。"""
+        return split_list(self.category)
+
+    @cached_property
     def types(self):
         """一家店可以有多種類型，例如「早餐、午晚餐」。"""
         return split_list(self.type)
@@ -105,7 +110,7 @@ class Restaurant:
         for keywords, icon in NAME_ICONS:
             if any(keyword in self.name for keyword in keywords):
                 return icon
-        return CATEGORY_ICONS.get(self.category, "🍽️")
+        return CATEGORY_ICONS.get(next(iter(self.categories), None), "🍽️")
 
     @cached_property
     def info(self):
@@ -363,7 +368,7 @@ def preferences(r, filters):
     if filters.areas:
         result["區域"] = r.area_group in filters.areas
     if filters.categories:
-        result["種類"] = r.category in filters.categories
+        result["種類"] = any(c in filters.categories for c in r.categories)
     if filters.types:
         result["餐廳類型"] = any(t in filters.types for t in r.types)
     if filters.waits_limited:

@@ -167,7 +167,7 @@ def pick():
     shops = catalog.all_restaurants()
     exact = "exact" in request.values
     candidates = catalog.draw_candidates(shops, filters, members.groups(user_id()), position=position, exact=exact)
-    spin = wheel.spin(candidates)
+    spin = wheel.spin(candidates, skip=request.form.get("last", type=int))
     if spin is None:
         raise UserError("沒有符合條件的餐廳，請放寬條件", 404)
     wheel.record_pick(spin.winner.id)
