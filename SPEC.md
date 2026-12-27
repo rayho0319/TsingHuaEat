@@ -61,6 +61,7 @@ tsinghua_eat/friends.py     好友
 tsinghua_eat/rooms.py       房間：成員、疊加條件、抽選
 tsinghua_eat/room_views.py  房間的畫面
 tsinghua_eat/room_routes.py 房間的路由
+tsinghua_eat/guide.py       使用教學頁
 tsinghua_eat/google.py      Google 登入
 tsinghua_eat/db.py          資料庫連線與資料表
 tsinghua_eat/d1.py          Cloudflare D1 連線
@@ -86,6 +87,7 @@ tests/                      自動化測試
 | 餐廳列表 `/restaurants` | 搜尋框、篩選條件、每頁筆數、排序、菜單式列表、換頁 |
 | 一起選 `/rooms` | 創建房間、收到的邀請、進行中的房間。房間本身在 `/rooms/<代碼>` |
 | 帳號 `/account` | 暱稱（可修改）、登出、好友、我的條件（套用、編輯、刪除）、我的群組（建立、選餐廳、改名、刪除）。頂欄的暱稱也會連到這裡 |
+| 使用教學 `/guide` | 不在主選單。30 秒上手、四段分步說明、常見問題。示意圖由網站的畫面元件產生，不能操作，會跟著改版與語言更新 |
 
 **響應式版面**（手機優先，320px 以上不會水平捲動）
 
@@ -403,6 +405,7 @@ erDiagram
 | `GET /auth/google/callback` | | `code`, `state` | 回到原頁；第一次登入轉到取暱稱頁 | 失敗時回首頁並提示 |
 | `GET`、`POST /auth/nickname` | | `username` | 取暱稱頁；成功後建立帳號並回到原頁 | 400、401 |
 | `POST /language` | | `lang` | 記住語言並重新整理 | 400 |
+| `GET /guide` | | | 使用教學，頁尾與首頁標題下有連結 | |
 | `GET /privacy` | | | 隱私權政策，頁尾有連結 | |
 | `POST /auth/logout` | | | 回到首頁 | |
 

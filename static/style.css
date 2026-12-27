@@ -304,6 +304,50 @@ header { position: sticky; top: 0; z-index: 5; background: var(--page); border-b
 .qr { text-align: center; }
 .qr svg { display: block; width: min(100%, 320px); margin: 16px auto; background: #fff; }
 
+/* ---- 使用教學：左邊說明，右邊用實際元件組成的示意圖 ---- */
+.guide-link { display: inline-block; font-size: 15px; }
+.pitch span:has(+ .guide-link) { margin-right: 10px; } /* 換行時連結仍對齊左邊 */
+.guide { padding-block: 28px 56px; }
+.guide > p { margin-top: 10px; }
+.quick-start { margin-top: 24px; padding: 14px 16px 16px; border: 2px solid var(--red); background: var(--slip); }
+.quick-start ol { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.quick-start li { position: relative; padding-left: 42px; counter-increment: step; }
+.quick-start li::before { position: absolute; left: 0; top: 2px; }
+.quick-start li span { display: block; font-size: 15px; }
+.quick-start li::before, .step h3::before { content: counter(step); display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--red); color: #fff; font-size: 15px; font-weight: 800; line-height: 1; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.guide-toc .secondary { min-height: 44px; padding: 4px 14px; font-size: 15px; }
+.guide-part { margin-top: 44px; }
+.guide-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--red); }
+.guide-head h2 { font-size: 24px; }
+.guide-head span { color: var(--muted); font-size: 14px; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px 0; border-bottom: 1px solid var(--line); counter-increment: step; }
+.step h3 { font-size: 18px; }
+.step h3::before { margin-right: 10px; vertical-align: 2px; }
+.step .demo h3::before { content: none; }
+.step-text p { margin-top: 8px; }
+.demo { position: relative; min-width: 0; margin: 0; padding: 34px 14px 16px; border: 1px dashed var(--line); background: var(--slip); pointer-events: none; }
+.demo-tag { position: absolute; top: 0; left: 0; padding: 2px 10px; background: var(--tint); color: var(--red-dark); font-size: 13px; font-weight: 700; }
+.demo-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo .match-counts + .demo-buttons, .demo .ticket + .actions { margin-top: 14px; }
+.demo-select { display: inline-flex; align-items: center; min-height: 46px; padding: 8px 36px 8px 12px; border: 1px solid var(--red); background: var(--slip) var(--arrow) right 14px center / 11px no-repeat; font-weight: 600; }
+.demo .menu { grid-template-columns: minmax(0, 1fr); }
+.demo .filter-toggle { display: inline-flex; }
+.demo .confirm-draw ul { font-size: 16px; }
+.demo #roomMembers, .demo .star-picker { margin-top: 0; }
+.demo .group:last-child { border-bottom: 0; }
+.guide details { border-bottom: 1px solid var(--line); }
+.guide summary { min-height: 48px; padding: 12px 0; font-weight: 700; cursor: pointer; }
+.guide summary::marker { color: var(--red); }
+.guide details p { padding: 0 0 16px; }
+.guide-end { margin-top: 32px; text-align: center; }
+.guide-end .pick { min-width: min(100%, 280px); min-height: 58px; font-size: 20px; }
+@media (min-width: 768px) {
+    .quick-start ol { grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .step { grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 32px; }
+}
+
 /* ---- 彈窗：手機由底部滑出，寬螢幕置中 ---- */
 dialog { width: 100%; max-width: none; max-height: 92dvh; margin: auto 0 0; padding: 0; overflow: hidden auto; overscroll-behavior: contain; border: 0; border-top: 4px solid var(--red); background: var(--slip); color: inherit; }
 dialog[open] { animation: rise .2s ease-out; }

@@ -484,6 +484,86 @@ TEXTS = {
     "只能邀請好友": "You can only invite friends",
     "邀請已送出": "Invitation sent",
     "已拒絕邀請": "Invitation declined",
+    # 使用教學
+    "使用教學": "How to use",
+    "第一次來？看使用教學": "First time here? See how it works",
+    "不知道要吃什麼時，設好條件，讓轉盤幫你選一家清大校內的餐廳。": "Can't decide what to eat? Set your filters and let the wheel pick a place on the NTHU campus.",
+    "目錄": "Contents",
+    "登入後": "After signing in",
+    "和朋友一起選": "Choose with friends",
+    "常見問題": "FAQ",
+    "開始抽": "Start drawing",
+    "30 秒上手": "Quick start",
+    "設條件": "Set filters",
+    "在首頁選預算和想吃的種類，不選也可以。": "Pick a budget and the food you want on the home page, or skip this.",
+    "按「抽一家」": "Tap “Draw”",
+    "轉盤會從符合的餐廳裡抽。": "The wheel picks from the matching places.",
+    "看結果": "See the result",
+    "不滿意就再抽一次。": "Not feeling it? Draw again.",
+    "示意圖": "Example",
+    "不用登入": "No sign-in needed",
+    "設定條件": "Set your filters",
+    "超過預算的店不會出現。等待時間選最久能等多久，清淡程度拖兩端選範圍。沒有設定的條件就是不限。": (
+        "Places over your budget won't show up. For wait, choose the longest you'd wait. For flavor, drag both ends to set a range. Anything you leave alone means no limit."
+    ),
+    "看懂兩個數字": "What the two numbers mean",
+    "「完全符合」是每項條件都符合的店。「放寬候選」只要符合其中一項，但符合越多越容易抽中。想要條件全中，就按「只抽完全符合的」。": (
+        "Full matches meet every filter. Relaxed ones meet at least one, and the more they meet, the likelier they are. To get a place that meets everything, draw from full matches only."
+    ),
+    "看抽選結果": "See what you got",
+    "轉盤停下後會顯示抽中的店，可以看詳情，或用同樣的條件再抽一次。": "When the wheel stops you'll see the place. View its details, or draw again with the same filters.",
+    "想走近一點": "Keep it close",
+    "勾選後，瀏覽器會詢問你的位置，離你越近的店越容易抽中。位置只用來算這次的距離，不會儲存。": (
+        "Tick this and your browser asks for your location. Closer places become likelier. Your location is only used for that draw and is never stored."
+    ),
+    "找餐廳": "Find a place",
+    "搜尋": "Search",
+    "在「餐廳列表」輸入店名、區域或菜色。只打幾個字、打成同音字，或打錯一個字，通常也找得到。": (
+        "On the Restaurants page, type a name, area or dish. Part of a name or a small typo usually still works."
+    ),
+    "蘇牛": "beef",
+    "篩選和排序": "Filter and sort",
+    "手機按「篩選」打開條件，電腦的條件在左邊。這裡只會列出每項條件都符合的店，也可以依評分或價格排序。": (
+        "On a phone, tap “Filter”. On a computer they're on the left. This list only shows places that meet every filter, and you can sort by rating or price."
+    ),
+    "點任何一家店，就能看到營業時間、電話、評價，並在 Google 地圖開啟位置。": "Tap any place to see its hours, phone number and reviews, and open it in Google Maps.",
+    "平日午餐": "Weekday lunch",
+    "需要 Google 帳號": "Needs a Google account",
+    "登入並取暱稱": "Sign in and pick a nickname",
+    "用 Google 登入，第一次會請你取暱稱。暱稱會公開顯示，不想被認出來就不要用本名。我們不會取得你的姓名和信箱。": (
+        "Sign in with Google and choose a nickname the first time. It's public, so avoid your real name if you'd rather not be recognized. We never receive your name or email."
+    ),
+    "打開餐廳詳情，點星星評分，評論可以不寫。每家店只有一則評價，之後可以修改。": "Open a place and tap the stars. A comment is optional. You get one review per place and can edit it later.",
+    "整理群組": "Organize groups",
+    "候選群組放常吃的店，可以只從裡面抽。排除群組放不想吃的店，抽選和列表都會跳過。": (
+        "Put favorites in a “Pick from” group to draw only from them. Put places you'd rather avoid in a “Skip” group and they're left out of draws and the list."
+    ),
+    "設好條件後按「儲存條件」，取個名字，下次按「套用條件」就能直接用。": "Set your filters, tap “Save filters” and name them. Next time, tap “Use saved”.",
+    "小明": "Ming",
+    "阿華": "Hua",
+    "小美": "Mei",
+    "每個人都要登入": "Everyone needs to sign in",
+    "在帳號頁按「加好友」，把你的代碼傳給朋友，或輸入朋友的代碼。對方接受後就成為好友。不加好友也能一起選。": (
+        "On the Account page, tap “Add friend”, then share your code or enter theirs. You're friends once they accept. You can also use a room without being friends."
+    ),
+    "創建房間，邀請大家": "Create a room and invite people",
+    "在「一起選」創建房間，把連結傳到群組、讓朋友掃 QR Code，或直接邀請好友。": "Create a room under “Together”, then share the link, let people scan the QR code, or invite friends directly.",
+    "各自選條件，按「確定條件」": "Set your own filters, then tap “I'm ready”",
+    "預算取大家最低的，每個人的排除群組都會跳過，其他條件合併計算。確定後名字會加上紅框，要修改就取消確定。": (
+        "The lowest budget applies, everyone's “Skip” groups are left out, and other filters are combined. Ready members get a red frame. Undo it to make changes."
+    ),
+    "房主抽選": "The host draws",
+    "只有房主可以抽，所有人會看到同一個結果。還有人沒確定時，會先詢問房主要不要等。": "Only the host can draw, and everyone sees the same result. If someone isn't ready, the host is asked first.",
+    "為什麼會抽到不符合條件的店？": "Why did I get a place that doesn't meet my filters?",
+    "一般抽選會包含放寬候選，讓選擇多一點。只設一項條件時，不符合的店也可能抽中，只是機會較低。想要條件全中，請按「只抽完全符合的」。": (
+        "A normal draw includes relaxed matches to give you more choice. With just one filter, places that don't meet it can still come up, though less often. To meet every filter, draw from full matches only."
+    ),
+    "從 LINE 打開，為什麼不能登入？": "Why can't I sign in from LINE?",
+    "Google 不允許在聊天 App 內建的瀏覽器登入。請改用 Safari 或 Chrome 開啟網址。": "Google doesn't allow sign-in inside chat apps' built-in browsers. Open the link in Safari or Chrome.",
+    "房間會保留多久？": "How long does a room last?",
+    "90 分鐘。時間到了，或房主關閉房間，連結就會失效。": "90 minutes. The link stops working when time runs out or the host closes the room.",
+    "營業時間正確嗎？": "Are the opening hours accurate?",
+    "營業時間依學校公告整理，臨時異動可能來不及更新，出發前可以先打電話確認。": "They follow the university's announcements. Last-minute changes may be missing, so call ahead if you're unsure.",
     # 隱私權政策
     "最後更新：2026 年 12 月 25 日": "Last updated: December 25, 2026",
     "清華吃是清大學生的課程專案。不登入也能瀏覽餐廳和抽選；登入後，我們會依以下方式處理你的資料。": (

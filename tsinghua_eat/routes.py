@@ -7,7 +7,7 @@ from flask import (
     Blueprint, Response, current_app, flash, g, get_flashed_messages, redirect, request, session, url_for,
 )
 
-from . import catalog, friends, google, i18n, members, places, ranking, saved, views, wheel
+from . import catalog, friends, google, guide, i18n, members, places, ranking, saved, views, wheel
 from .i18n import t
 from .members import UserError
 
@@ -130,6 +130,11 @@ def account():
 def groups():
     """舊網址，群組已移到帳號頁。"""
     return redirect(url_for("main.account"))
+
+
+@bp.get("/guide", endpoint="guide")
+def guide_page():
+    return render_page("guide", guide.page(), catalog.Filters())
 
 
 @bp.get("/privacy")
